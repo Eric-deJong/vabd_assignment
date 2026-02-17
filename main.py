@@ -7,8 +7,12 @@ app = marimo.App(width="medium")
 @app.cell
 def _():
     import marimo as mo
+    import pandas as pd
     return
 
 
 if __name__ == "__main__":
     app.run()
+
+
+# test
