@@ -84,7 +84,7 @@ def _(mo):
 
 @app.cell
 def _(json):
-    path = r"C:\Users\edejo\OneDrive\Documenten\Visual\MC1-data\MC1_graph.json"
+    path = r"MC1-data/MC1_graph.json"
 
     # JSON openen
     with open(path, "r", encoding="utf-8") as f:
@@ -104,7 +104,7 @@ def _(data, nx):
     print("Edges:", G.number_of_edges())
     print("Is directed:", G.is_directed())
     print("Is multigraph:", G.is_multigraph())
-    return
+    return (G,)
 
 
 @app.cell
@@ -112,7 +112,7 @@ def _(data, pd):
     nodes_df = pd.DataFrame(data["nodes"])
     print(nodes_df.shape)
     print(nodes_df.columns)
-    return
+    return (nodes_df,)
 
 
 @app.cell
@@ -131,8 +131,8 @@ def _(mo):
     return
 
 
-app._unparsable_cell(
-    r"""
+@app.cell
+def _(G, nodes_df, nx, pd):
     # 1) Node types verdeling
     node_types = pd.Series(nx.get_node_attributes(G, "Node Type")).value_counts(dropna=False)
     print("\nNode Type counts:\n", node_types)
@@ -145,8 +145,8 @@ app._unparsable_cell(
         print("\n===", t, "===")
         print(non_null.head(15))
 
-    edge types = pd.series ....
-    
+    # edge types = pd.series ....
+
     edge_types = []
     for _, _, _, d in G.edges(keys=True, data=True):
         edge_types.append(d.get("Edge Type") or d.get("type"))
@@ -158,9 +158,7 @@ app._unparsable_cell(
     out_degs = pd.Series(dict(G.out_degree()))
     print("\nIn-degree stats:\n", in_degs.describe())
     print("\nOut-degree stats:\n", out_degs.describe())
-    """,
-    name="_"
-)
+    return
 
 
 @app.cell
