@@ -43,7 +43,7 @@ def _():
     import numpy as np
     import json
     import networkx as nx
-    return json, nx, pd
+    return alt, json, nx, pd
 
 
 @app.cell(hide_code=True)
@@ -162,7 +162,29 @@ def _(G, nodes_df, nx, pd):
 
 
 @app.cell
-def _():
+def _(alt, nodes_df):
+    of_songs = nodes_df[(nodes_df["Node Type"] == "Song") & (nodes_df["genre"] == "Oceanus Folk") & (nodes_df["release_date"].notna()) ].copy()
+    print(of_songs)
+    of_songs["year"] = of_songs["release_date"].astype(int)
+
+    by_year = of_songs.groupby("year").agg(
+        total=("id", "count"),
+        notable=("notable", "sum")
+    ).reset_index()
+
+
+    bars = alt.Chart(by_year).mark_bar(color="#4fc3f7", opacity=0.4).encode(
+        x=alt.X("year:O", title="Year"),
+        y=alt.Y("total:Q", title="Songs"),
+        tooltip=["year", "total", "notable"]
+    )
+
+    line = alt.Chart(by_year).mark_line(color="#f48fb1", strokeWidth=2).encode(
+        x="year:O",
+        y="notable:Q"
+    )
+
+    (bars + line).properties(width=700, height=300, title="Oceanus Folk Output Over Time")
     return
 
 
