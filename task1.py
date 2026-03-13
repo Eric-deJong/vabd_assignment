@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.19.2"
-app = marimo.App(width="medium", auto_download=["ipynb"])
+app = marimo.App(width="full", auto_download=["ipynb"])
 
 
 @app.cell
