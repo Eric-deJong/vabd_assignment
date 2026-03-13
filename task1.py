@@ -10,22 +10,6 @@ def _():
     return (mo,)
 
 
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    # **Part I: Setting Up and Loading Data**
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## 1. Import libraries
-    """)
-    return
-
-
 @app.cell
 def _():
     import altair as alt
@@ -34,42 +18,6 @@ def _():
     import json
     import networkx as nx
     return alt, json, nx, pd
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## 2. Loading the dataset
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    In this mini-challenge, we explore a large-scale knowledge graph representing artists, songs, albums, record labels, collaborations, and musical influences within the global music industry. The dataset has been structured as a directed multigraph, enabling the representation of multiple relationship types between entities, such as performance, composition, production, stylistic influence, sampling, and collaboration.
-
-    The primary objective of this analysis is to trace the rise of the Oceanus native artist Sailor Shift, understand the evolution of her career, and examine the broader spread of the Oceanus Folk genre throughout the musical world. Beyond reconstructing Sailor’s trajectory, the analysis aims to identify patterns of influence, collaboration dynamics, and structural characteristics of artists who transition from local recognition to global prominence.
-
-    The graph consists of over 17,000 nodes and nearly 38,000 edges, capturing relationships between five main entity types: Person, Song, Album, RecordLabel, and MusicalGroup. Relationships are directed and typed, meaning that the direction of connections and the semantic meaning of edges (e.g., PerformerOf, CoverOf, InterpolatesFrom) play a critical role in understanding influence and collaboration structures.
-
-    To support visual analytics and predictive exploration, this project focuses on:
-
-    Reconstructing Sailor Shift’s artistic trajectory over time
-
-    Identifying her collaborators and artistic influences
-
-    Tracing how Oceanus Folk spread beyond its regional origins
-
-    Examining whether this influence emerged gradually or in bursts
-
-    Characterizing structural features of “rising stars” in the industry
-
-    Predicting the next potential breakout artists
-
-    By combining network analysis, temporal analysis, and genre-based exploration, this work aims to provide a data-driven narrative of artistic growth and genre diffusion within a complex creative ecosystem.
-    """)
-    return
 
 
 @app.cell
@@ -113,14 +61,6 @@ def _(data, pd):
     return (edges_df,)
 
 
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    # **Part II: Data Exploration**
-    """)
-    return
-
-
 @app.cell
 def _(G, nodes_df, nx, pd):
     # 1) Node types verdeling
@@ -159,15 +99,15 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    # **Part III: Sailor Shift career**
+    # **Sailor Shift career**
     """)
     return
 
 
-@app.cell(hide_code=True)
+@app.cell
 def _(mo):
     mo.md(r"""
-    ## Part III 1a : Sailor Shift
+    ### 1. Who influences Sailor Shift over time
     """)
     return
 
@@ -399,42 +339,191 @@ def _(alt, influence_by_year_task1a):
 
 
 @app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ### 2. Work-level influence timeline
-    """)
-    return
+def _(edges_df, filtered_work_influences_task1a, nodes_df):
+    source_col_artist_task1a = "source"
+    target_col_artist_task1a = "target"
+    edge_type_col_artist_task1a = "Edge Type"
+
+    # lookup for nodes
+    node_lookup_artist_task1a = nodes_df[["id", "name", "Node Type"]].copy()
+
+    # source works from current filtered influence table
+    source_work_ids_task1a = nodes_df[
+        nodes_df["name"].isin(filtered_work_influences_task1a["influence_source_task1a"].dropna().unique())
+    ][["id", "name", "Node Type"]].copy()
+
+    source_work_ids_task1a = source_work_ids_task1a[
+        source_work_ids_task1a["Node Type"].isin(["Song", "Album"])
+    ].copy()
+
+    source_work_id_set_task1a = set(source_work_ids_task1a["id"].tolist())
+
+    # edges that connect source works to artists/groups
+    source_artist_edges_task1a = edges_df[
+        (
+            (edges_df[source_col_artist_task1a].isin(source_work_id_set_task1a) |
+             edges_df[target_col_artist_task1a].isin(source_work_id_set_task1a))
+            &
+            (edges_df[edge_type_col_artist_task1a].isin(["PerformerOf", "RecordedBy", "ComposerOf", "ProducerOf"]))
+        )
+    ].copy()
+
+    source_artist_edges_task1a["source_work_id_task1a"] = source_artist_edges_task1a.apply(
+        lambda row: row[source_col_artist_task1a]
+        if row[source_col_artist_task1a] in source_work_id_set_task1a
+        else row[target_col_artist_task1a],
+        axis=1,
+    )
+
+    source_artist_edges_task1a["artist_group_id_task1a"] = source_artist_edges_task1a.apply(
+        lambda row: row[target_col_artist_task1a]
+        if row[source_col_artist_task1a] in source_work_id_set_task1a
+        else row[source_col_artist_task1a],
+        axis=1,
+    )
+
+    source_artist_edges_task1a = source_artist_edges_task1a.merge(
+        source_work_ids_task1a.rename(
+            columns={
+                "id": "source_work_id_task1a",
+                "name": "influence_source_task1a",
+                "Node Type": "source_work_type_task1a",
+            }
+        ),
+        on="source_work_id_task1a",
+        how="left",
+    )
+
+    source_artist_edges_task1a = source_artist_edges_task1a.merge(
+        node_lookup_artist_task1a.rename(
+            columns={
+                "id": "artist_group_id_task1a",
+                "name": "influence_artist_group_task1a",
+                "Node Type": "artist_group_type_task1a",
+            }
+        ),
+        on="artist_group_id_task1a",
+        how="left",
+    )
+
+    source_artist_edges_task1a = source_artist_edges_task1a[
+        source_artist_edges_task1a["artist_group_type_task1a"].isin(["Person", "MusicalGroup"])
+    ].copy()
+
+    # merge back to the filtered Sailor influence table
+    influence_artist_over_time_task1a = filtered_work_influences_task1a.merge(
+        source_artist_edges_task1a[
+            [
+                "influence_source_task1a",
+                "influence_artist_group_task1a",
+                "artist_group_type_task1a",
+            ]
+        ].drop_duplicates(),
+        on="influence_source_task1a",
+        how="left",
+    )
+
+    influence_artist_over_time_task1a = influence_artist_over_time_task1a.dropna(
+        subset=["influence_artist_group_task1a"]
+    ).copy()
+
+    influence_artist_over_time_task1a = (
+        influence_artist_over_time_task1a.groupby(
+            [
+                "year_task1a",
+                "influence_artist_group_task1a",
+                "artist_group_type_task1a",
+                "influence_type_task1a",
+            ]
+        )
+        .size()
+        .reset_index(name="count_task1a")
+    )
+
+    return (influence_artist_over_time_task1a,)
 
 
 @app.cell(hide_code=True)
-def _(alt, filtered_work_influences_task1a):
-    alt.Chart(filtered_work_influences_task1a).mark_circle(
-        size=220,
+def _(influence_artist_over_time_task1a, mo):
+    influence_type_options_artist_task1a = ["All"] + sorted(
+        influence_artist_over_time_task1a["influence_type_task1a"].dropna().unique().tolist()
+    )
+
+    min_year_artist_task1a = int(influence_artist_over_time_task1a["year_task1a"].min())
+    max_year_artist_task1a = int(influence_artist_over_time_task1a["year_task1a"].max())
+
+    influence_type_filter_artist_task1a = mo.ui.dropdown(
+        options=influence_type_options_artist_task1a,
+        value="All",
+        label="Influence type",
+    )
+
+    year_range_filter_artist_task1a = mo.ui.range_slider(
+        start=min_year_artist_task1a,
+        stop=max_year_artist_task1a,
+        step=1,
+        value=[min_year_artist_task1a, max_year_artist_task1a],
+        label="Year range",
+    )
+
+    mo.vstack([
+        influence_type_filter_artist_task1a,
+        year_range_filter_artist_task1a,
+    ])
+    return influence_type_filter_artist_task1a, year_range_filter_artist_task1a
+
+
+@app.cell(hide_code=True)
+def _(
+    alt,
+    influence_artist_over_time_task1a,
+    influence_type_filter_artist_task1a,
+    year_range_filter_artist_task1a,
+):
+    filtered_influence_artist_over_time_task1a = influence_artist_over_time_task1a.copy()
+
+    year_min_artist_task1a, year_max_artist_task1a = year_range_filter_artist_task1a.value
+
+    filtered_influence_artist_over_time_task1a = filtered_influence_artist_over_time_task1a[
+        (filtered_influence_artist_over_time_task1a["year_task1a"] >= year_min_artist_task1a)
+        & (filtered_influence_artist_over_time_task1a["year_task1a"] <= year_max_artist_task1a)
+    ].copy()
+
+    if influence_type_filter_artist_task1a.value != "All":
+        filtered_influence_artist_over_time_task1a = filtered_influence_artist_over_time_task1a[
+            filtered_influence_artist_over_time_task1a["influence_type_task1a"]
+            == influence_type_filter_artist_task1a.value
+        ].copy()
+
+    alt.Chart(filtered_influence_artist_over_time_task1a).mark_circle(
         stroke="black",
-        strokeWidth=0.6
+        strokeWidth=0.5
     ).encode(
         x=alt.X("year_task1a:O", title="Year"),
         y=alt.Y(
-            "sailor_work_task1a:N",
-            sort=alt.SortField(field="year_task1a", order="ascending"),
-            title="Sailor work",
+            "influence_artist_group_task1a:N",
+            sort="-x",
+            title="Influence artist / group",
+        ),
+        size=alt.Size(
+            "count_task1a:Q",
+            title="Number of influence relationships",
+            scale=alt.Scale(range=[80, 500]),
         ),
         color=alt.Color("influence_type_task1a:N", title="Influence type"),
-        shape=alt.Shape("work_type_task1a:N", title="Work type"),
         tooltip=[
             alt.Tooltip("year_task1a:O", title="Year"),
-            alt.Tooltip("sailor_work_task1a:N", title="Sailor work"),
-            alt.Tooltip("work_type_task1a:N", title="Work type"),
-            alt.Tooltip("influence_source_task1a:N", title="Influence source"),
-            alt.Tooltip("influence_source_type_task1a:N", title="Source type"),
+            alt.Tooltip("influence_artist_group_task1a:N", title="Influence artist / group"),
+            alt.Tooltip("artist_group_type_task1a:N", title="Type"),
             alt.Tooltip("influence_type_task1a:N", title="Influence type"),
+            alt.Tooltip("count_task1a:Q", title="Count"),
         ],
     ).properties(
         width=760,
         height=420,
         title={
-            "text": "Influences on Sailor Shift's works over time",
-            "subtitle": "Each point is one influence relationship attached to a Sailor song or album",
+            "text": "Who influenced Sailor Shift over time",
+            "subtitle": "Influence relationships aggregated to the artist/group level",
             "subtitleFontSize": 13,
             "fontSize": 16,
         }
@@ -445,29 +534,10 @@ def _(alt, filtered_work_influences_task1a):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 3. Detail table
+    ## 2. Who has she collaborated with and directly or indirectly influenced?
+
+    ## 3. How has she influenced collaborators of the broader Oceanus Folk community?
     """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(filtered_work_influences_task1a):
-    filtered_work_influences_task1a.sort_values(
-        ["year_task1a", "sailor_work_task1a", "influence_type_task1a"]
-    ).reset_index(drop=True)
-    return
-
-
-@app.cell
-def _(mo):
-    mo.md(r"""
-    ## 2 1b 1c
-    """)
-    return
-
-
-@app.cell
-def _():
     return
 
 
@@ -1036,7 +1106,7 @@ def _(
         )
     )
 
-    ((ego_network_chart_task1bc | bubble_chart_task1bc) & detail_table_task1bc).configure_view(
+    ((ego_network_chart_task1bc | bubble_chart_task1bc)).configure_view(
         strokeWidth=0
     )
     return
