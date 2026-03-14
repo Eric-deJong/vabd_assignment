@@ -33,74 +33,81 @@ def _(data, pd):
     return (nodes_df,)
 
 
-@app.cell
-def _(alt):
-    def dark_theme(chart):
-        return (
-            chart
-            .configure(background="#0d1117")
-            .configure_view(stroke=None, fill="#0d1117")
-            .configure_axis(
-                domainColor="#30363d",
-                gridColor="#21262d",
-                tickColor="#30363d",
-                labelColor="#8b949e",
-                titleColor="#c9d1d9",
-                labelFontSize=11,
-                titleFontSize=12,
-                titleFontWeight="normal",
-                labelFont="'Courier New', monospace",
-                titleFont="'Courier New', monospace",
-            )
-            .configure_legend(
-                labelColor="#c9d1d9",
-                titleColor="#8b949e",
-                labelFontSize=11,
-                titleFontSize=11,
-                fillColor="#161b22",
-                strokeColor="#30363d",
-                padding=10,
-                cornerRadius=6,
-                labelFont="'Courier New', monospace",
-                titleFont="'Courier New', monospace",
-            )
-            .configure_title(
-                color="#f0f6fc",
-                subtitleColor="#8b949e",
-                fontSize=16,
-                subtitleFontSize=12,
-                font="'Courier New', monospace",
-                subtitleFont="'Courier New', monospace",
-                anchor="start",
-                offset=16,
-            )
-            .configure_header(
-                labelColor="#8b949e",
-                titleColor="#8b949e",
-                labelFont="'Courier New', monospace",
-            )
+@app.function
+def dark_theme(chart):
+    return (
+        chart
+        .configure(background="#0d1117")
+        .configure_view(stroke=None, fill="#0d1117")
+        .configure_axis(
+            domainColor="#30363d",
+            gridColor="#21262d",
+            tickColor="#30363d",
+            labelColor="#8b949e",
+            titleColor="#c9d1d9",
+            labelFontSize=11,
+            titleFontSize=12,
+            titleFontWeight="normal",
+            labelFont="'Courier New', monospace",
+            titleFont="'Courier New', monospace",
         )
-    return (dark_theme,)
+        .configure_legend(
+            labelColor="#c9d1d9",
+            titleColor="#8b949e",
+            labelFontSize=11,
+            titleFontSize=11,
+            fillColor="#161b22",
+            strokeColor="#30363d",
+            padding=10,
+            cornerRadius=6,
+            labelFont="'Courier New', monospace",
+            titleFont="'Courier New', monospace",
+        )
+        .configure_title(
+            color="#f0f6fc",
+            subtitleColor="#8b949e",
+            fontSize=16,
+            subtitleFontSize=12,
+            font="'Courier New', monospace",
+            subtitleFont="'Courier New', monospace",
+            anchor="start",
+            offset=16,
+        )
+        .configure_header(
+            labelColor="#8b949e",
+            titleColor="#8b949e",
+            labelFont="'Courier New', monospace",
+        )
+    )
 
 
 @app.cell
-def _(G, nodes_df, pd):
-    _EDGES = {
+def _(nodes_df):
+    # Here we include only edges of interest which show "influence"
+    EDGES = {
         "InStyleOf", "InterpolatesFrom", "CoverOf",
         "DirectlySamples", "LyricalReferenceTo",
     }
-    of_node_ids = set(nodes_df[nodes_df["genre"] == "Oceanus Folk"]["id"])
+    oceanusfolk_node_ids = set(nodes_df[nodes_df["genre"] == "Oceanus Folk"]["id"])
+    return EDGES, oceanusfolk_node_ids
 
+
+@app.cell
+def _(EDGES, G, oceanusfolk_node_ids, pd):
+    # _s = source node
+    # _t = target node
+    # _a = edge attribute
     _inf_rows = []
     for _s, _t, _a in G.edges(data=True):
-        if _a.get("Edge Type") not in _EDGES:
+        if _a.get("Edge Type") not in EDGES: # Ignore if not edges of interest
             continue
-        if _t not in of_node_ids:
+        if _t not in oceanusfolk_node_ids: # Target node here must be Oceanus Folk otherwise it does not show influencing Oceanus Folk
             continue
-        _sa = G.nodes[_s]
-        if _sa.get("genre") == "Oceanus Folk":
+        _sa = G.nodes[_s] # Here we just get the song attributes.
+        if _sa.get("genre") == "Oceanus Folk": # We skip it if the source is also Oceanus Folk. We only want external sources  influencing OF.
             continue
         _yr = _sa.get("release_date")
+        # Register for all others the info we care about
         _inf_rows.append({
             "source_id":    _s,
             "source_name":  _sa.get("name", "?"),
@@ -108,21 +115,31 @@ def _(G, nodes_df, pd):
             "year":         int(_yr) if _yr else None,
             "edge_type":    _a.get("Edge Type"),
         })
-    influence_df = pd.DataFrame(_inf_rows).dropna(subset=["year"])
-    influence_df["year"] = influence_df["year"].astype(int)
+    influence_df = pd.DataFrame(_inf_rows).dropna(subset=["year"]) # Here we drop the songs with no year, since we cannot include them in a timeline
+    influence_df["year"] = influence_df["year"].astype(int)    # Convert year to type int
+    # So influence_df is every song from outside Oceanus Folk that referenced an OF song, and when.
+    return (influence_df,)
+
+
+@app.cell
+def _(EDGES, G, oceanusfolk_node_ids, pd):
+    # _s = source node
+    # _t = target node
+    # _a = edge attribute
 
     _out_rows = []
     for _s, _t, _a in G.edges(data=True):
-        if _a.get("Edge Type") not in _EDGES:
+        if _a.get("Edge Type") not in EDGES:  # Ignore if its not the edges of interest
             continue
-        if _s not in of_node_ids:
+        if _s not in oceanusfolk_node_ids:     # Ignore if the source is not OF. Here we want the songs influenced by OF.
             continue
-        _sa = G.nodes[_s]
-        _ta = G.nodes[_t]
+        _sa = G.nodes[_s]  # Get the Attributes
+        _ta = G.nodes[_t]  # Get the Attributes
         _tg = _ta.get("genre")
-        if _tg == "Oceanus Folk":
+        if _tg == "Oceanus Folk": # Do not include the OF targeting OF
             continue
         _yr = _sa.get("release_date")
+        # Register for all others the info we care about
         _out_rows.append({
             "of_song_id":   _s,
             "of_song_name": _sa.get("name", "?"),
@@ -130,15 +147,21 @@ def _(G, nodes_df, pd):
             "edge_type":    _a.get("Edge Type"),
             "target_genre": _tg or "Unknown",
         })
-    q3_df = pd.DataFrame(_out_rows).dropna(subset=["year"])
-    q3_df["year"] = q3_df["year"].astype(int)
+    q3_df = pd.DataFrame(_out_rows).dropna(subset=["year"]) # Here we drop the songs with no year, since we cannot include them in a timeline
+    q3_df["year"] = q3_df["year"].astype(int)    # Convert year to type int
+    # So q3_df is every influence event where an OF song pointed outward to a non-OF genre, and when.
+    return (q3_df,)
+
+
+@app.cell
+def _(G, influence_df, pd):
 
     _art_rows = []
-    _inf_ids = set(influence_df["source_id"])
+    _inf_ids = set(influence_df["source_id"]) # This collects all song IDs which referenced OF.
     for _s, _t, _a in G.edges(data=True):
-        if _a.get("Edge Type") != "PerformerOf":
+        if _a.get("Edge Type") != "PerformerOf": # only care about PerformerOf edges, which connect an Artist node to a Song node.
             continue
-        if _t not in _inf_ids:
+        if _t not in _inf_ids: # The song(target of PerformerOf) must be one of the songs that referenced OF. 
             continue
         _song_attrs = G.nodes[_t]
         _yr = _song_attrs.get("release_date")
@@ -150,28 +173,30 @@ def _(G, nodes_df, pd):
         })
     artist_df = pd.DataFrame(_art_rows).dropna(subset=["year"])
     artist_df["year"] = artist_df["year"].astype(int)
+    return (artist_df,)
 
+
+@app.cell
+def _(artist_df, influence_df, q3_df):
     print(f"Inward events : {len(influence_df):,}")
     print(f"Outward events: {len(q3_df):,}")
     print(f"Artist rows   : {len(artist_df):,}")
-    return artist_df, influence_df, of_node_ids, q3_df
+    return
 
-
-# Q2a — SPREAD OF INFLUENCE OVER TIME
 
 @app.cell
 def _(mo):
     mo.md("""
     ---
-    ## Q1a — The Spread of Oceanus Folk Influence Over Time
+    ## Q2a — The Spread of Oceanus Folk Influence Over Time
     *Was the influence intermittent, or a gradual rise?*
-
     """)
     return
 
 
 @app.cell
 def _(influence_df, mo):
+    # Just adding a dropdown menu for edge types, sorted, unique.
     q1_edge_filter = mo.ui.dropdown(
         options=["All"] + sorted(influence_df["edge_type"].dropna().unique().tolist()),
         value="All",
@@ -183,21 +208,26 @@ def _(influence_df, mo):
 
 @app.cell
 def _(influence_df, pd, q1_edge_filter):
+    # Choose what to use as filter for edge type. 
     _base = (
         influence_df if q1_edge_filter.value == "All"
         else influence_df[influence_df["edge_type"] == q1_edge_filter.value]
     )
+    # Here we group by year and compute 2 things. 1. How many songs referenced OF each year? 2. How many distinct genres those songs came from.
     _agg = (
         _base.groupby("year")
         .agg(total=("source_id", "count"), unique_genres=("source_genre", "nunique"))
         .reset_index()
     )
-    _fill = pd.DataFrame({"year": range(int(_base["year"].min()), int(_base["year"].max()) + 1)})
-    q1_by_year = _fill.merge(_agg, on="year", how="left").fillna(0)
+    _fill = pd.DataFrame({"year": range(int(_base["year"].min()), int(_base["year"].max()) + 1)}) # Create a range of years for the songs.
+    q1_by_year = _fill.merge(_agg, on="year", how="left").fillna(0) # We leftjoin on year so the years where no song appears is NaN and gets filled with 0.
+
+    # Just change the types of the columns
     q1_by_year["total"]         = q1_by_year["total"].astype(int)
     q1_by_year["unique_genres"] = q1_by_year["unique_genres"].astype(int)
     q1_by_year["cumulative"]    = q1_by_year["total"].cumsum()
 
+    # groups by both year and genre, counting how many songs came from each genre each year
     q1_genre_year = (
         _base.groupby(["year", "source_genre"])
         .size().reset_index(name="count")
@@ -206,10 +236,14 @@ def _(influence_df, pd, q1_edge_filter):
 
 
 @app.cell
-def _(alt, dark_theme, pd, q1_by_year, q1_genre_year):
-    _XDOM  = [1990, 2041]
-    _brush = alt.selection_interval(encodings=["x"], name="q1_brush")
+def _(alt, pd, q1_by_year, q1_genre_year):
+    _XDOM  = [2000, 2041]
 
+    # This creates selection interval. Whatever you select in the top chart, the bottom one shows.
+    _brush = alt.selection_interval(encodings=["x"], name="q1_brush") 
+
+
+    # Just shows the year Sailor went viral.
     _ref = pd.DataFrame({"year": [2028], "label": ["◀  Sailor viral, 2028"]})
     _rule = (
         alt.Chart(_ref)
@@ -224,6 +258,8 @@ def _(alt, dark_theme, pd, q1_by_year, q1_genre_year):
         .encode(x="year:Q", text="label:N")
     )
 
+
+    # This is the main bar chart. Each bar is a year and height of the bar = total influence events.
     _bars = (
         alt.Chart(q1_by_year)
         .mark_bar(opacity=0.9, binSpacing=1)
@@ -248,10 +284,13 @@ def _(alt, dark_theme, pd, q1_by_year, q1_genre_year):
                 alt.Tooltip("cumulative:Q", title="Cumulative"),
             ],
         )
-        .add_params(_brush)
+        .add_params(_brush) # This adds the selection intervall above.
         .properties(width=820, height=240)
     )
 
+
+
+    # a red line overlaid on the bars showing unique genres reached per year.
     _gl = (
         alt.Chart(q1_by_year)
         .mark_line(color="#ff7b72", strokeWidth=2.5,
@@ -264,6 +303,7 @@ def _(alt, dark_theme, pd, q1_by_year, q1_genre_year):
         )
     )
 
+    # layers all four elements together
     _timeline = (
         alt.layer(_bars, _gl, _rule, _rlabel)
         .resolve_scale(y="independent")
@@ -274,47 +314,65 @@ def _(alt, dark_theme, pd, q1_by_year, q1_genre_year):
                          "Red line = genres reached · Brush to filter below",
                 fontSize=17, subtitleFontSize=12,
             ),
-            width=820, height=240,
+            width=1000, height=240,
         )
     )
-
     _top_genres = (
         q1_genre_year.groupby("source_genre")["count"]
         .sum().nlargest(12).index.tolist()
     )
+
+    # this is the stacked bar chart below.
     _breakdown = (
         alt.Chart(q1_genre_year[q1_genre_year["source_genre"].isin(_top_genres)])
-        .mark_bar(binSpacing=1)
+        .mark_bar(height=18, cornerRadiusEnd=4)
         .encode(
-            x=alt.X("year:Q",
-                    scale=alt.Scale(domain=_XDOM),
-                    axis=alt.Axis(format="d", title="Year", labelAngle=0)),
-            y=alt.Y("count:Q", axis=alt.Axis(title="Songs", titleColor="#c9d1d9")),
+            x=alt.X("sum(count):Q", axis=alt.Axis(title="Total songs in selected range")),
+            y=alt.Y("source_genre:N", sort="-x", axis=alt.Axis(title=None)),
             color=alt.Color(
                 "source_genre:N",
                 scale=alt.Scale(scheme="tableau20"),
-                legend=alt.Legend(title="Genre", columns=2, orient="right"),
+                legend=None,
             ),
-            tooltip=["year:Q", "source_genre:N", "count:Q"],
+            tooltip=[
+                "source_genre:N",
+                alt.Tooltip("sum(count):Q", title="Total songs"),
+            ],
         )
         .transform_filter(_brush)
         .properties(
-            title=alt.TitleParams("Genre Breakdown — brush the chart above", fontSize=14),
-            width=820, height=210,
+            title=alt.TitleParams(
+                "Genre Totals — brush the chart above to filter",
+                fontSize=14,
+            ),
+            width=820, height=alt.Step(26),
         )
     )
 
+    # this stacks the chart together with spacing 6 and applies the dark theme.
     dark_theme(alt.vconcat(_timeline, _breakdown, spacing=6))
     return
 
 
-# Q2b — MOST INFLUENCED GENRES & ARTISTS
+@app.cell
+def _():
+    # for the below chart add maybe a bar chart showing for the selected years above for each genre, but the total. Replace the below chart with this suggestion.
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    OF had almost no influence before 2015, then steadily grew until a sharp spike around **2027–2028**, right when Sailor went viral. At the peak, 9 genres were referencing OF simultaneously, with **Desert Rock** dominating. Post-2028 it drops off sharply. The genre mix diversifying toward the peak confirms the viral moment pulled in multiple scenes at once, not just OF's natural neighbours.
+    """)
+    return
+
 
 @app.cell
 def _(mo):
     mo.md("""
     ---
-    ## Q1b — Which Genres and Artists Were Most Influenced?
+    ## Q2b — Which Genres and Artists Were Most Influenced?
     """)
     return
 
@@ -333,7 +391,7 @@ def _(influence_df, mo):
 
 
 @app.cell
-def _(artist_df, influence_df, pd, q2_top_n, q2_year):
+def _(artist_df, influence_df, q2_top_n, q2_year):
     _y0, _y1 = q2_year.value
     _inf = influence_df[(influence_df["year"] >= _y0) & (influence_df["year"] <= _y1)]
 
@@ -366,18 +424,20 @@ def _(artist_df, influence_df, pd, q2_top_n, q2_year):
         .sort_values("count", ascending=False)
     )
 
-    q2_artist_time = (
-        _at.groupby(["artist", "source_genre", "year"])
+    # was: groups by genre too, causing undercounting when filtered
+    # fix: total per artist per year, dominant genre only for filter
+    _at_year = (
+        _at.groupby(["artist", "year"])
         .agg(count=("song_id", "count"))
         .reset_index()
     )
+    q2_artist_time = _at_year.merge(_artist_genre, on="artist")
     q2_top_names = _top
     return q2_artist_counts, q2_artist_time, q2_genre_counts, q2_top_names
 
 
 @app.cell
-def _(alt, dark_theme, q2_artist_counts, q2_artist_time,
-      q2_genre_counts, q2_top_names):
+def _(alt, q2_artist_counts, q2_artist_time, q2_genre_counts, q2_top_names):
 
     _sel = alt.selection_point(fields=["source_genre"], name="q2_sel", empty=True)
 
@@ -470,7 +530,11 @@ def _(alt, dark_theme, q2_artist_counts, q2_artist_time,
     return
 
 
-# Q2c — HOW HAS OCEANUS FOLK ITSELF CHANGED?
+@app.cell
+def _():
+    # Fix this because when filtering the most influenced genres, the When did artists reference OF does not work well(shows more artists then actually shown in the second chart)
+    return
+
 
 @app.cell
 def _(mo):
@@ -527,14 +591,11 @@ def _(era_cutoff, pd, q3_df, q3_edge_dd):
     q3_top12      = _top12
     q3_xmax       = _xmax
     q3_genre_order = _genre_order
-
     return q3_compare, q3_genre_order, q3_time, q3_top12, q3_xmax
 
 
 @app.cell
-def _(alt, dark_theme, era_cutoff, pd,
-      q3_compare, q3_genre_order, q3_time, q3_top12, q3_xmax):
-
+def _(alt, era_cutoff, pd, q3_compare, q3_genre_order, q3_xmax):
     _c = era_cutoff.value
 
     _pre_bar = (
@@ -600,7 +661,7 @@ def _(alt, dark_theme, era_cutoff, pd,
         .encode(x="x:Q")
     )
 
-    _comparison = (
+    dark_theme(
         alt.hconcat(_pre_bar, _post_bar, alt.layer(_pct, _zero), spacing=14)
         .resolve_scale(y="shared")
         .properties(
@@ -612,55 +673,78 @@ def _(alt, dark_theme, era_cutoff, pd,
             )
         )
     )
+    return
 
-    _XDOM3 = [1990, 2041]
-    _rdf   = pd.DataFrame({"year": [2028], "label": ["Sailor viral →"]})
-    _rrule = (
-        alt.Chart(_rdf)
-        .mark_rule(color="#f5a623", strokeWidth=1.8, strokeDash=[5, 3])
-        .encode(x=alt.X("year:Q", scale=alt.Scale(domain=_XDOM3)))
+
+@app.cell
+def _(pd, q3_time, q3_top12):
+    import plotly.express as px
+
+    _px_df = q3_time[q3_time["target_genre"].isin(q3_top12)].copy()
+
+    _all_years = _px_df["year"].unique()
+    _full_idx = pd.MultiIndex.from_product([_all_years, q3_top12], names=["year", "target_genre"])
+    _px_df = (
+        _px_df.set_index(["year", "target_genre"])["count"]
+        .reindex(_full_idx, fill_value=0)
+        .reset_index()
     )
-    _rlbl = (
-        alt.Chart(_rdf)
-        .mark_text(align="right", dx=-6, dy=-105,
-                   color="#f5a623", fontSize=11, fontWeight="bold",
-                   font="'Courier New', monospace")
-        .encode(x="year:Q", text="label:N")
+    _px_df["share"] = _px_df.groupby("year")["count"].transform(
+        lambda _x: (_x / _x.sum() * 100).round(1) if _x.sum() > 0 else 0.0
     )
-    _area = (
-        alt.Chart(q3_time[q3_time["target_genre"].isin(q3_top12)])
-        .mark_area(opacity=0.9, interpolate="monotone")
-        .encode(
-            x=alt.X("year:Q",
-                    scale=alt.Scale(domain=_XDOM3),
-                    axis=alt.Axis(format="d", title="Year", labelAngle=0)),
-            y=alt.Y("count:Q", stack="normalize",
-                    axis=alt.Axis(title="Share of inspiration", format="%")),
-            color=alt.Color(
-                "target_genre:N",
-                scale=alt.Scale(scheme="tableau20"),
-                legend=alt.Legend(title="Genre", orient="right", columns=1),
-            ),
-            tooltip=["year:Q", "target_genre:N", "count:Q"],
-        )
-        .properties(
-            width=820, height=300,
-            title=alt.TitleParams(
-                "Oceanus Folk's Inspiration Mix Over Time",
-                subtitle="Each band = share of OF songs drawing from that genre · "
-                         "Normalised to 100% per year",
-                fontSize=17, subtitleFontSize=12,
-            ),
-        )
+    _px_df = _px_df.sort_values(["year", "share"], ascending=[True, True])
+
+    _fig = px.bar(
+        _px_df,
+        x="share",
+        y="target_genre",
+        color="target_genre",
+        animation_frame="year",
+        orientation="h",
+        range_x=[0, 100],
+        color_discrete_sequence=px.colors.qualitative.Plotly,
+        labels={"share": "% of inspiration", "target_genre": ""},
+        title="Oceanus Folk's Inspiration Mix Over Time",
+    )
+    _fig.update_layout(
+        paper_bgcolor="#0d1117",
+        plot_bgcolor="#161b22",
+        font=dict(color="#c9d1d9", family="Courier New, monospace"),
+        title=dict(font=dict(size=17, color="#f0f6fc")),
+        showlegend=False,
+        height=500,
+        margin=dict(l=10, r=20, t=50, b=40),
+        xaxis=dict(gridcolor="#21262d"),
+        yaxis=dict(gridcolor="#21262d"),
+        updatemenus=[dict(
+            type="buttons",
+            buttons=[
+                dict(label="▶ Play",  method="animate",
+                     args=[None, {"frame": {"duration": 800, "redraw": True},
+                                  "transition": {"duration": 400},
+                                  "fromcurrent": True}]),
+                dict(label="⏸ Pause", method="animate",
+                     args=[[None], {"frame": {"duration": 0},
+                                    "transition": {"duration": 0},
+                                    "mode": "immediate"}]),
+            ]
+        )]
     )
 
-    dark_theme(
-        alt.vconcat(
-            _comparison,
-            alt.layer(_area, _rrule, _rlbl),
-            spacing=28,
-        )
-    )
+    _fig
+    return
+
+
+@app.cell
+def _():
+    # Add the not normalized plot for the chart below to get a better understanding.
+    # Make Sailor viral(2028) a darker color to actually distinguish it.
+    return
+
+
+@app.cell
+def _():
+    # do 3a.
     return
 
 
