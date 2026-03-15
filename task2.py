@@ -609,7 +609,7 @@ def _(alt, era_cutoff, pd, q3_compare, q3_genre_order, q3_xmax):
             tooltip=["target_genre:N", alt.Tooltip("pre_count:Q", title=f"Pre-{_c}")],
         )
         .properties(
-            width=230, height=alt.Step(24),
+            width=320, height=alt.Step(24),
             title=alt.TitleParams(f"Pre-{_c}", fontSize=15, color="#388bfd"),
         )
     )
@@ -626,7 +626,7 @@ def _(alt, era_cutoff, pd, q3_compare, q3_genre_order, q3_xmax):
             tooltip=["target_genre:N", alt.Tooltip("post_count:Q", title=f"Post-{_c}")],
         )
         .properties(
-            width=230, height=alt.Step(24),
+            width=320, height=alt.Step(24),
             title=alt.TitleParams(f"Post-{_c}", fontSize=15, color="#ff7b72"),
         )
     )
@@ -651,7 +651,7 @@ def _(alt, era_cutoff, pd, q3_compare, q3_genre_order, q3_xmax):
             ],
         )
         .properties(
-            width=170, height=alt.Step(24),
+            width=240, height=alt.Step(24),
             title=alt.TitleParams("% Change", fontSize=15),
         )
     )
@@ -662,7 +662,7 @@ def _(alt, era_cutoff, pd, q3_compare, q3_genre_order, q3_xmax):
     )
 
     dark_theme(
-        alt.hconcat(_pre_bar, _post_bar, alt.layer(_pct, _zero), spacing=14)
+        alt.hconcat(_pre_bar, _post_bar, alt.layer(_pct, _zero), spacing=24)
         .resolve_scale(y="shared")
         .properties(
             title=alt.TitleParams(
@@ -743,8 +743,337 @@ def _():
 
 
 @app.cell
-def _():
-    # do 3a.
+def _(G, pd):
+    # ── Full career data for all artists in the graph ────────────────────────
+    _all_art_rows = []
+    for _s, _t, _a in G.edges(data=True):
+        if _a.get("Edge Type") != "PerformerOf":
+            continue
+        _song_attrs = G.nodes[_t]
+        _yr = _song_attrs.get("release_date")
+        if not _yr:
+            continue
+        _all_art_rows.append({
+            "artist":  G.nodes[_s].get("name", "?"),
+            "song_id": _t,
+            "genre":   _song_attrs.get("genre") or "Unknown",
+            "year":    int(_yr),
+        })
+    _full_career_df = pd.DataFrame(_all_art_rows)
+
+    # ── Score on full career ──────────────────────────────────────────────────
+    _totals = (
+        _full_career_df.groupby("artist")
+        .agg(total_songs=("song_id","count"),
+             first_year=("year","min"),
+             last_year=("year","max"),
+             genres_reached=("genre","nunique"))
+        .reset_index()
+    )
+    _totals["career_span"] = _totals["last_year"] - _totals["first_year"]
+
+    # Collaborations
+    _collab2 = []
+    for _song, _grp in _full_career_df.groupby("song_id"):
+        _arts = _grp["artist"].unique()
+        if len(_arts) > 1:
+            for _a in _arts:
+                _collab2.append({"artist": _a, "n": len(_arts) - 1})
+    _collab_totals = (
+        pd.DataFrame(_collab2).groupby("artist")["n"].sum().reset_index(name="collaborators")
+        if _collab2 else pd.DataFrame(columns=["artist","collaborators"])
+    )
+
+    _scores2 = (
+        _totals
+        .merge(_collab_totals, on="artist", how="left")
+        .fillna({"collaborators": 0})
+    )
+
+    # Only artists with at least 5 songs
+    _scores2 = _scores2[_scores2["total_songs"] >= 5]
+
+    for _col in ["total_songs", "genres_reached", "collaborators"]:
+        _m = _scores2[_col].max()
+        _scores2[f"{_col}_norm"] = (_scores2[_col] / _m * 100).round(1) if _m > 0 else 0
+
+    _scores2["rising_star_score"] = (
+        _scores2["total_songs_norm"] * 0.4 +
+        _scores2["genres_reached_norm"] * 0.35 +
+        _scores2["collaborators_norm"] * 0.25
+    ).round(1)
+
+    _scores2 = _scores2.sort_values("rising_star_score", ascending=False)
+    print(_scores2[["artist","total_songs","genres_reached","collaborators",
+                    "first_year","last_year","career_span","rising_star_score"]]
+          .head(20).to_string())
+    return
+
+
+@app.cell
+def _(G, pd):
+    _STARS  = ["Ping Tian", "Kimberly Snyder", "Lei Duan"]
+    _COLORS = {"Ping Tian": "#f5a623", "Kimberly Snyder": "#58a6ff", "Lei Duan": "#3fb950"}
+
+    # Rebuild full career from graph
+    _art_rows = []
+    for _s, _t, _a in G.edges(data=True):
+        if _a.get("Edge Type") != "PerformerOf":
+            continue
+        _sa = G.nodes[_t]
+        _yr = _sa.get("release_date")
+        if not _yr:
+            continue
+        _art_rows.append({
+            "artist":  G.nodes[_s].get("name", "?"),
+            "song_id": _t,
+            "genre":   _sa.get("genre") or "Unknown",
+            "year":    int(_yr),
+        })
+    _fcd      = pd.DataFrame(_art_rows)
+    _star_raw = _fcd[_fcd["artist"].isin(_STARS)].copy()
+
+    # Songs per year
+    q3_songs = (
+        _star_raw.groupby(["artist", "year"])
+        .agg(songs=("song_id", "count"))
+        .reset_index()
+    )
+
+    # Cumulative genres per year
+    _gr = []
+    for _a in _STARS:
+        _seen = set()
+        for _yr2, _g in _star_raw[_star_raw["artist"] == _a].sort_values("year").groupby("year"):
+            _seen |= set(_g["genre"])
+            _gr.append({"artist": _a, "year": _yr2, "cum_genres": len(_seen)})
+    q3_genres = pd.DataFrame(_gr)
+
+    # Collaborations
+    _song_year = _star_raw.set_index("song_id")["year"].to_dict()
+    _cr = []
+    for _song, _g in _fcd.groupby("song_id"):
+        _arts   = _g["artist"].unique()
+        _sin    = [_a for _a in _arts if _a in _STARS]
+        _others = [_a for _a in _arts if _a not in _STARS]
+        _yr3    = _song_year.get(_song)
+        for _s2 in _sin:
+            for _o in _others:
+                _cr.append({"artist": _s2, "collaborator": _o, "year": _yr3})
+    q3_collabs = (
+        pd.DataFrame(_cr)
+        .groupby(["artist", "collaborator"])
+        .agg(count=("year", "count"))
+        .reset_index()
+        if _cr else pd.DataFrame(columns=["artist", "collaborator", "count"])
+    )
+
+    # Milestones
+    _mr = []
+    for _a in _STARS:
+        _sd = q3_songs[q3_songs["artist"] == _a].sort_values("year")
+        _gd = q3_genres[q3_genres["artist"] == _a].sort_values("year")
+        _used = set()
+        # Debut
+        _y = int(_sd["year"].min())
+        _mr.append({"artist": _a, "year": _y, "label": "Debut"})
+        _used.add(_y)
+        # Peak
+        _y = int(_sd.loc[_sd["songs"].idxmax(), "year"])
+        if _y not in _used:
+            _mr.append({"artist": _a, "year": _y, "label": "Peak output"})
+            _used.add(_y)
+        # First genre expansion
+        _exp = _gd[_gd["cum_genres"] >= 2]
+        if len(_exp) > 0:
+            _y = int(_exp["year"].min())
+            if _y not in _used:
+                _mr.append({"artist": _a, "year": _y, "label": "Genre expansion"})
+                _used.add(_y)
+        # Most recent
+        _y = int(_sd["year"].max())
+        if _y not in _used:
+            _mr.append({"artist": _a, "year": _y, "label": "Most recent"})
+    q3_milestones = pd.DataFrame(_mr)
+    q3_colors     = _COLORS
+    q3_names      = _STARS
+    return q3_collabs, q3_colors, q3_genres, q3_milestones, q3_names, q3_songs
+
+
+@app.cell
+def _(alt, q3_colors, q3_genres, q3_names, q3_songs):
+    _panels = []
+    for _a in q3_names:
+        _c  = q3_colors[_a]
+        _sd = q3_songs[q3_songs["artist"] == _a].copy()
+        _gd = q3_genres[q3_genres["artist"] == _a].copy()
+
+        _bars = (
+            alt.Chart(_sd)
+            .mark_bar(color=_c, opacity=0.85, width=14,
+                      cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+            .encode(
+                x=alt.X("year:Q", axis=alt.Axis(format="d", title=None, labelAngle=0)),
+                y=alt.Y("songs:Q", axis=alt.Axis(title="Songs/yr", tickMinStep=1)),
+                tooltip=[alt.Tooltip("year:Q", format="d"), "songs:Q"],
+            )
+        )
+        _line = (
+            alt.Chart(_gd)
+            .mark_line(color="#ffffff", strokeWidth=2.5, interpolate="step-after",
+                       opacity=0.85,
+                       point=alt.OverlayMarkDef(color="#ffffff", size=50, opacity=0.9))
+            .encode(
+                x="year:Q",
+                y=alt.Y("cum_genres:Q",
+                        axis=alt.Axis(title="Genres", orient="right", tickMinStep=1)),
+                tooltip=[alt.Tooltip("year:Q", format="d"), "cum_genres:Q"],
+            )
+        )
+        _panels.append(
+            alt.layer(_bars, _line)
+            .resolve_scale(y="independent")
+            .properties(
+                width="container", height=150,
+                title=alt.TitleParams(_a, fontSize=14, color=_c, anchor="start"),
+            )
+        )
+
+
+    dark_theme(
+        alt.vconcat(*_panels, spacing=10)
+        .properties(
+            width="container",
+            title=alt.TitleParams("Career Output & Genre Exploration",
+                subtitle="Bars = songs per year · White line = cumulative genres unlocked",
+                fontSize=17, subtitleFontSize=12,)
+        )
+    )
+    return
+
+
+@app.cell
+def _(q3_colors, q3_milestones, q3_names, q3_songs):
+    import plotly.graph_objects as go
+
+    _fig = go.Figure()
+
+    for _i, _a in enumerate(q3_names):
+        _c  = q3_colors[_a]
+        _sd = q3_songs[q3_songs["artist"] == _a].sort_values("year")
+        _md = q3_milestones[q3_milestones["artist"] == _a]
+
+        # Career line
+        _fig.add_trace(go.Scatter(
+            x=_sd["year"], y=[_a] * len(_sd),
+            mode="lines",
+            line=dict(color=_c, width=1.5, dash="dot"),
+            hoverinfo="none", showlegend=False,
+        ))
+        # Song dots sized by output
+        _fig.add_trace(go.Scatter(
+            x=_sd["year"], y=[_a] * len(_sd),
+            mode="markers",
+            marker=dict(size=_sd["songs"] * 18, color=_c, opacity=0.85,
+                        line=dict(color="#ffffff", width=1)),
+            name=_a,
+            text=[f"{int(_r['year'])}: {_r['songs']} song(s)"
+                  for _, _r in _sd.iterrows()],
+            hovertemplate="%{text}<extra></extra>",
+        ))
+        # Milestone annotations
+        for _, _m in _md.iterrows():
+            _fig.add_annotation(
+                x=_m["year"], y=_a,
+                text=f"<b>{_m['label']}</b>",
+                showarrow=True, arrowhead=2,
+                arrowcolor=_c, arrowsize=0.8, arrowwidth=1.5,
+                ax=0, ay=-50,
+                font=dict(color=_c, size=10, family="Courier New, monospace"),
+                bgcolor="#0d1117", bordercolor=_c, borderwidth=1, borderpad=3,
+            )
+
+    _fig.update_layout(
+        paper_bgcolor="#0d1117", plot_bgcolor="#161b22",
+        font=dict(color="#c9d1d9", family="Courier New, monospace"),
+        title=dict(
+        text="Career Milestones Timeline",
+        subtitle=dict(
+            text="Dot size = songs released that year · annotated key moments",
+            font=dict(size=12, color="#8b949e"),
+        ),
+        font=dict(size=17, color="#f0f6fc"),
+        ),
+        height=420,
+        showlegend=False,
+        margin=dict(l=20, r=20, t=80, b=40),
+        xaxis=dict(gridcolor="#21262d", title="Year", tickformat="d"),
+        yaxis=dict(gridcolor="#21262d", title=None),
+    )
+    _fig
+    return
+
+
+@app.cell
+def _(nx, q3_collabs, q3_colors, q3_names):
+    import plotly.graph_objects as _go
+    from plotly.subplots import make_subplots
+
+    _fig = make_subplots(rows=1, cols=3, subplot_titles=q3_names)
+
+    for _i, _a in enumerate(q3_names):
+        _c   = q3_colors[_a]
+        _cdf = q3_collabs[q3_collabs["artist"] == _a].nlargest(15, "count")
+
+        _H = nx.Graph()
+        _H.add_node(_a)
+        for _, _row in _cdf.iterrows():
+            _H.add_node(_row["collaborator"])
+            _H.add_edge(_a, _row["collaborator"], weight=_row["count"])
+
+        _pos = nx.spring_layout(_H, seed=42, k=1.8)
+
+        for _e0, _e1, _ed in _H.edges(data=True):
+            _x0, _y0 = _pos[_e0]
+            _x1, _y1 = _pos[_e1]
+            _fig.add_trace(_go.Scatter(
+                x=[_x0, _x1, None], y=[_y0, _y1, None],
+                mode="lines",
+                line=dict(color=_c, width=_ed.get("weight", 1) * 0.8),
+                opacity=0.4, hoverinfo="none", showlegend=False,
+            ), row=1, col=_i + 1)
+
+        for _node in _H.nodes():
+            _x, _y = _pos[_node]
+            _is_star = _node == _a
+            _sz = 22 if _is_star else 8 + _H.degree(_node) * 3
+            _nc = _c if _is_star else "#8b949e"
+            _fig.add_trace(_go.Scatter(
+                x=[_x], y=[_y],
+                mode="markers+text" if _is_star else "markers",
+                marker=dict(size=_sz, color=_nc,
+                            line=dict(color="#ffffff" if _is_star else "#30363d",
+                                      width=2 if _is_star else 0.5)),
+                text=[_node] if _is_star else [],
+                textposition="top center",
+                textfont=dict(color=_c, size=11, family="Courier New, monospace"),
+                hovertext=_node, hoverinfo="text", showlegend=False,
+            ), row=1, col=_i + 1)
+
+    _fig.update_layout(
+        paper_bgcolor="#0d1117", plot_bgcolor="#0d1117",
+        font=dict(color="#c9d1d9", family="Courier New, monospace"),
+        title=dict(text="Collaboration Networks — Top 15 Collaborators per Artist",
+                   font=dict(size=17, color="#f0f6fc")),
+        height=520,
+        margin=dict(l=10, r=10, t=80, b=20),
+    )
+    for _j in range(1, 4):
+        _fig.update_xaxes(showgrid=False, showticklabels=False, zeroline=False, row=1, col=_j)
+        _fig.update_yaxes(showgrid=False, showticklabels=False, zeroline=False, row=1, col=_j)
+    _fig.update_annotations(font=dict(color="#8b949e", size=13))
+
+    _fig
     return
 
 
