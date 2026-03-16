@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.19.2"
-app = marimo.App(width="medium", auto_download=["ipynb"])
+app = marimo.App(width="full", auto_download=["ipynb"])
 
 
 @app.cell
@@ -34,6 +34,13 @@ def _():
     import json
     import networkx as nx
     return alt, json, nx, pd
+
+
+@app.cell
+def _():
+    def apply_dark_altair_theme(chart):
+        return chart
+    return (apply_dark_altair_theme,)
 
 
 @app.cell(hide_code=True)
@@ -173,6 +180,49 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
+def _(mo):
+    _story_start_year_task1, _story_end_year_task1 = 2023, 2040
+    global_year_filter_task1 = mo.ui.range_slider(
+        start=_story_start_year_task1,
+        stop=_story_end_year_task1,
+        step=1,
+        value=[_story_start_year_task1, _story_end_year_task1],
+        label="Global story year range",
+    )
+
+    mo.vstack(
+        [
+            mo.md("### Global Story Filter"),
+            mo.md("Use one year range for all timeline charts in this dashboard."),
+            global_year_filter_task1,
+        ]
+    )
+    return (global_year_filter_task1,)
+
+
+@app.cell
+def _(pd):
+    story_milestones_task1 = pd.DataFrame(
+        [
+            {"year_task1": 2023, "milestone_task1": "2023: Ivy Echoes formed"},
+            {"year_task1": 2026, "milestone_task1": "2026: Ivy Echoes split"},
+            {"year_task1": 2028, "milestone_task1": "2028: Global breakout"},
+            {"year_task1": 2040, "milestone_task1": "2040: Return to Oceanus"},
+        ]
+    )
+    return (story_milestones_task1,)
+
+
+@app.cell
+def _(global_year_filter_task1, story_milestones_task1):
+    _milestone_year_min_task1, _milestone_year_max_task1 = global_year_filter_task1.value
+    filtered_story_milestones_task1 = story_milestones_task1[
+        story_milestones_task1["year_task1"].between(_milestone_year_min_task1, _milestone_year_max_task1)
+    ].copy()
+    return (filtered_story_milestones_task1,)
+
+
+@app.cell(hide_code=True)
 def _(edges_df, nodes_df, pd):
     source_col_task1a = "source"
     target_col_task1a = "target"
@@ -295,9 +345,6 @@ def _(edges_df, nodes_df, pd):
 
 @app.cell(hide_code=True)
 def _(mo, work_influences_task1a):
-    min_year_task1a = int(work_influences_task1a["year_task1a"].min())
-    max_year_task1a = int(work_influences_task1a["year_task1a"].max())
-
     influence_type_options_task1a = ["All"] + sorted(
         work_influences_task1a["influence_type_task1a"].dropna().unique().tolist()
     )
@@ -318,33 +365,18 @@ def _(mo, work_influences_task1a):
         label="Work type",
     )
 
-    year_range_filter_task1a = mo.ui.range_slider(
-        start=min_year_task1a,
-        stop=max_year_task1a,
-        step=1,
-        value=[min_year_task1a, max_year_task1a],
-        label="Year range",
-    )
-
-    mo.vstack([
-        mo.hstack([influence_type_filter_task1a, work_type_filter_task1a], gap=2),
-        year_range_filter_task1a,
-    ])
-    return (
-        influence_type_filter_task1a,
-        work_type_filter_task1a,
-        year_range_filter_task1a,
-    )
+    mo.hstack([influence_type_filter_task1a, work_type_filter_task1a], gap=2)
+    return (influence_type_filter_task1a, work_type_filter_task1a)
 
 
 @app.cell(hide_code=True)
 def _(
+    global_year_filter_task1,
     influence_type_filter_task1a,
     work_influences_task1a,
     work_type_filter_task1a,
-    year_range_filter_task1a,
 ):
-    year_min_task1a, year_max_task1a = year_range_filter_task1a.value
+    year_min_task1a, year_max_task1a = global_year_filter_task1.value
 
     filtered_work_influences_task1a = work_influences_task1a[
         (work_influences_task1a["year_task1a"] >= year_min_task1a) &
@@ -375,16 +407,54 @@ def _(filtered_work_influences_task1a):
 
 
 @app.cell(hide_code=True)
-def _(alt, influence_by_year_task1a):
-    alt.Chart(influence_by_year_task1a).mark_bar().encode(
-        x=alt.X("year_task1a:O", title="Year"),
+def _(
+    alt,
+    apply_dark_altair_theme,
+    filtered_story_milestones_task1,
+    influence_by_year_task1a,
+):
+    _influence_type_scale_year_task1a = alt.Scale(
+        domain=["InStyleOf", "LyricalReferenceTo", "InterpolatesFrom", "DirectlySamples"],
+        range=["#60a5fa", "#a78bfa", "#f59e0b", "#34d399"],
+    )
+
+    influence_by_year_chart_task1a = alt.Chart(influence_by_year_task1a).mark_bar().encode(
+        x=alt.X("year_task1a:O", title="Year", sort="ascending"),
         y=alt.Y("count_task1a:Q", title="Number of influence relationships"),
-        color=alt.Color("influence_type_task1a:N", title="Influence type"),
+        color=alt.Color("influence_type_task1a:N", title="Influence type", scale=_influence_type_scale_year_task1a),
         tooltip=[
             alt.Tooltip("year_task1a:O", title="Year"),
             alt.Tooltip("influence_type_task1a:N", title="Influence type"),
             alt.Tooltip("count_task1a:Q", title="Count"),
         ],
+    )
+
+    influence_milestone_rules_task1a = alt.Chart(filtered_story_milestones_task1).mark_rule(
+        color="#f59e0b",
+        strokeDash=[6, 4],
+        opacity=0.55,
+    ).encode(
+        x=alt.X("year_task1:O", sort="ascending"),
+    )
+
+    influence_milestone_labels_task1a = alt.Chart(filtered_story_milestones_task1).mark_text(
+        angle=270,
+        align="left",
+        baseline="top",
+        dx=7,
+        dy=8,
+        fontSize=10,
+        color="#fbbf24",
+    ).encode(
+        x=alt.X("year_task1:O", sort="ascending"),
+        y=alt.value(8),
+        text="milestone_task1:N",
+    )
+
+    influence_chart_with_milestones_task1a = (
+        influence_by_year_chart_task1a
+        + influence_milestone_rules_task1a
+        + influence_milestone_labels_task1a
     ).properties(
         width=760,
         height=260,
@@ -393,8 +463,9 @@ def _(alt, influence_by_year_task1a):
             "subtitle": "Overview of how influence types appear across Sailor Shift's works",
             "subtitleFontSize": 13,
             "fontSize": 16,
-        }
+        },
     ).configure_view(strokeWidth=0)
+    apply_dark_altair_theme(influence_chart_with_milestones_task1a)
     return
 
 
@@ -407,19 +478,29 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(alt, filtered_work_influences_task1a):
-    alt.Chart(filtered_work_influences_task1a).mark_circle(
+def _(
+    alt,
+    apply_dark_altair_theme,
+    filtered_story_milestones_task1,
+    filtered_work_influences_task1a,
+):
+    _influence_type_scale_timeline_task1a = alt.Scale(
+        domain=["InStyleOf", "LyricalReferenceTo", "InterpolatesFrom", "DirectlySamples"],
+        range=["#60a5fa", "#a78bfa", "#f59e0b", "#34d399"],
+    )
+
+    work_level_timeline_chart_task1a = alt.Chart(filtered_work_influences_task1a).mark_circle(
         size=220,
         stroke="black",
         strokeWidth=0.6
     ).encode(
-        x=alt.X("year_task1a:O", title="Year"),
+        x=alt.X("year_task1a:O", title="Year", sort="ascending"),
         y=alt.Y(
             "sailor_work_task1a:N",
             sort=alt.SortField(field="year_task1a", order="ascending"),
             title="Sailor work",
         ),
-        color=alt.Color("influence_type_task1a:N", title="Influence type"),
+        color=alt.Color("influence_type_task1a:N", title="Influence type", scale=_influence_type_scale_timeline_task1a),
         shape=alt.Shape("work_type_task1a:N", title="Work type"),
         tooltip=[
             alt.Tooltip("year_task1a:O", title="Year"),
@@ -429,6 +510,34 @@ def _(alt, filtered_work_influences_task1a):
             alt.Tooltip("influence_source_type_task1a:N", title="Source type"),
             alt.Tooltip("influence_type_task1a:N", title="Influence type"),
         ],
+    )
+
+    timeline_milestone_rules_task1a = alt.Chart(filtered_story_milestones_task1).mark_rule(
+        color="#f59e0b",
+        strokeDash=[6, 4],
+        opacity=0.45,
+    ).encode(
+        x=alt.X("year_task1:O", sort="ascending"),
+    )
+
+    timeline_milestone_labels_task1a = alt.Chart(filtered_story_milestones_task1).mark_text(
+        angle=270,
+        align="left",
+        baseline="top",
+        dx=6,
+        dy=8,
+        fontSize=10,
+        color="#fbbf24",
+    ).encode(
+        x=alt.X("year_task1:O", sort="ascending"),
+        y=alt.value(8),
+        text="milestone_task1:N",
+    )
+
+    work_timeline_with_milestones_task1a = (
+        timeline_milestone_rules_task1a
+        + work_level_timeline_chart_task1a
+        + timeline_milestone_labels_task1a
     ).properties(
         width=760,
         height=420,
@@ -437,15 +546,160 @@ def _(alt, filtered_work_influences_task1a):
             "subtitle": "Each point is one influence relationship attached to a Sailor song or album",
             "subtitleFontSize": 13,
             "fontSize": 16,
-        }
+        },
     ).configure_view(strokeWidth=0)
+    apply_dark_altair_theme(work_timeline_with_milestones_task1a)
     return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 3. Detail table
+    ### 3. Who influenced Sailor most?
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(filtered_work_influences_task1a, pd):
+    ranked_influence_sources_task1a = filtered_work_influences_task1a.dropna(
+        subset=["influence_source_task1a"]
+    ).copy()
+
+    ranked_influence_sources_task1a["period_task1a"] = ranked_influence_sources_task1a[
+        "year_task1a"
+    ].apply(
+        lambda yr_task1a: "Pre-breakthrough (<2028)"
+        if int(yr_task1a) < 2028
+        else "Post-breakthrough (2028+)"
+    )
+
+    ranked_influence_sources_task1a = (
+        ranked_influence_sources_task1a.groupby(
+            ["period_task1a", "influence_source_task1a"], as_index=False
+        )
+        .size()
+        .rename(columns={"size": "relationships_task1a"})
+    )
+
+    period_totals_task1a = ranked_influence_sources_task1a.groupby(
+        "period_task1a", as_index=False
+    )["relationships_task1a"].sum().rename(
+        columns={"relationships_task1a": "period_total_task1a"}
+    )
+
+    ranked_influence_sources_task1a = ranked_influence_sources_task1a.merge(
+        period_totals_task1a,
+        on="period_task1a",
+        how="left",
+    )
+
+    ranked_influence_sources_task1a["share_task1a"] = (
+        100
+        * ranked_influence_sources_task1a["relationships_task1a"]
+        / ranked_influence_sources_task1a["period_total_task1a"].clip(lower=1)
+    )
+
+    ranked_influence_sources_task1a = ranked_influence_sources_task1a.sort_values(
+        ["period_task1a", "relationships_task1a", "influence_source_task1a"],
+        ascending=[True, False, True],
+    )
+
+    ranked_influence_sources_task1a["rank_task1a"] = ranked_influence_sources_task1a.groupby(
+        "period_task1a"
+    )["relationships_task1a"].rank(method="first", ascending=False)
+
+    top_influence_sources_task1a = ranked_influence_sources_task1a[
+        ranked_influence_sources_task1a["rank_task1a"] <= 8
+    ].copy()
+    return (top_influence_sources_task1a,)
+
+
+@app.cell(hide_code=True)
+def _(alt, apply_dark_altair_theme, top_influence_sources_task1a):
+    period_color_scale_task1a = alt.Scale(
+        domain=["Pre-breakthrough (<2028)", "Post-breakthrough (2028+)"],
+        range=["#f59e0b", "#38bdf8"],
+    )
+
+    top_influencers_base_chart_task1a = alt.Chart(top_influence_sources_task1a).mark_bar(
+        cornerRadiusEnd=3
+    ).encode(
+        x=alt.X("relationships_task1a:Q", title="Influence relationships"),
+        y=alt.Y(
+            "influence_source_task1a:N",
+            sort=alt.SortField(field="rank_task1a", order="ascending"),
+            title="Influence source",
+        ),
+        color=alt.Color("period_task1a:N", scale=period_color_scale_task1a, legend=None),
+        tooltip=[
+            alt.Tooltip("period_task1a:N", title="Period"),
+            alt.Tooltip("influence_source_task1a:N", title="Influence source"),
+            alt.Tooltip("relationships_task1a:Q", title="Relationships"),
+            alt.Tooltip("share_task1a:Q", title="Share in period (%)", format=".1f"),
+        ],
+    ).properties(
+        width=360,
+        height=260,
+    )
+
+    top_influencers_chart_task1a = top_influencers_base_chart_task1a.facet(
+        column=alt.Column(
+            "period_task1a:N",
+            sort=["Pre-breakthrough (<2028)", "Post-breakthrough (2028+)"],
+            title=None,
+            header=alt.Header(labelOrient="bottom"),
+        )
+    ).properties(
+        title={
+            "text": "Who influenced Sailor most before vs after breakout",
+            "subtitle": "Top influence sources by relationship count and period share",
+            "subtitleFontSize": 13,
+            "fontSize": 16,
+        },
+    ).configure_view(strokeWidth=0)
+    apply_dark_altair_theme(top_influencers_chart_task1a)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo, top_influence_sources_task1a):
+    if len(top_influence_sources_task1a) == 0:
+        _influence_takeaway_text_task1a = "No influence-source ranking is available for the current filters."
+    else:
+        top_rows_task1a = top_influence_sources_task1a[
+            top_influence_sources_task1a["rank_task1a"] == 1
+        ][["period_task1a", "influence_source_task1a", "share_task1a"]]
+
+        period_lookup_task1a = {
+            row_task1a["period_task1a"]: (
+                row_task1a["influence_source_task1a"],
+                row_task1a["share_task1a"],
+            )
+            for _, row_task1a in top_rows_task1a.iterrows()
+        }
+
+        pre_source_task1a, pre_share_task1a = period_lookup_task1a.get(
+            "Pre-breakthrough (<2028)", ("N/A", 0.0)
+        )
+        post_source_task1a, post_share_task1a = period_lookup_task1a.get(
+            "Post-breakthrough (2028+)", ("N/A", 0.0)
+        )
+
+        _influence_takeaway_text_task1a = (
+            f"Story takeaway: before 2028, the leading influence source is **{pre_source_task1a}** "
+            f"({pre_share_task1a:.1f}% of period influence links), while after 2028 it shifts to "
+            f"**{post_source_task1a}** ({post_share_task1a:.1f}%)."
+        )
+
+    mo.md(_influence_takeaway_text_task1a)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 4. Detail table
     """)
     return
 
@@ -753,14 +1007,45 @@ def _(edges_df, nodes_df, nx, pd):
     oceanus_work_edges_task1bc = oceanus_work_edges_task1bc[
         pd.notna(oceanus_work_edges_task1bc["collab_year_task1bc"])
         & pd.notna(oceanus_work_edges_task1bc["oceanus_work_year_task1bc"])
-        & (oceanus_work_edges_task1bc["oceanus_work_year_task1bc"] >= oceanus_work_edges_task1bc["collab_year_task1bc"])
     ].copy()
 
-    oceanus_work_summary_task1bc = (
-        oceanus_work_edges_task1bc.groupby("community_artist_id_task1bc")["oceanus_work_id_task1bc"]
+    oceanus_work_edges_task1bc["time_relative_to_first_collab_task1bc"] = oceanus_work_edges_task1bc.apply(
+        lambda edge_row_task1bc: "After first collaboration"
+        if int(edge_row_task1bc["oceanus_work_year_task1bc"]) >= int(edge_row_task1bc["collab_year_task1bc"])
+        else "Before first collaboration",
+        axis=1,
+    )
+
+    oceanus_before_after_summary_task1bc = (
+        oceanus_work_edges_task1bc.groupby(
+            ["community_artist_id_task1bc", "time_relative_to_first_collab_task1bc"]
+        )["oceanus_work_id_task1bc"]
         .nunique()
-        .reset_index(name="oceanus_works_after_collab_task1bc")
+        .reset_index(name="oceanus_work_count_task1bc")
+        .pivot(
+            index="community_artist_id_task1bc",
+            columns="time_relative_to_first_collab_task1bc",
+            values="oceanus_work_count_task1bc",
+        )
+        .fillna(0)
+        .reset_index()
         .rename(columns={"community_artist_id_task1bc": "collaborator_id_task1bc"})
+    )
+
+    for period_col_task1bc in ["Before first collaboration", "After first collaboration"]:
+        if period_col_task1bc not in oceanus_before_after_summary_task1bc.columns:
+            oceanus_before_after_summary_task1bc[period_col_task1bc] = 0
+
+    oceanus_before_after_summary_task1bc = oceanus_before_after_summary_task1bc.rename(
+        columns={
+            "Before first collaboration": "oceanus_works_before_collab_task1bc",
+            "After first collaboration": "oceanus_works_after_collab_task1bc",
+        }
+    )
+
+    oceanus_before_after_summary_task1bc["oceanus_delta_task1bc"] = (
+        oceanus_before_after_summary_task1bc["oceanus_works_after_collab_task1bc"]
+        - oceanus_before_after_summary_task1bc["oceanus_works_before_collab_task1bc"]
     )
 
     # -------------------------------------------------
@@ -775,19 +1060,45 @@ def _(edges_df, nodes_df, nx, pd):
     ).drop_duplicates(subset=["collaborator_id_task1bc", "role_task1bc"])
 
     collaborator_metrics_task1bc = collaborator_metrics_task1bc.merge(
-        oceanus_work_summary_task1bc,
+        oceanus_before_after_summary_task1bc,
         on="collaborator_id_task1bc",
         how="left",
+    )
+
+    collaborator_metrics_task1bc["oceanus_works_before_collab_task1bc"] = (
+        collaborator_metrics_task1bc["oceanus_works_before_collab_task1bc"].fillna(0).astype(int)
     )
 
     collaborator_metrics_task1bc["oceanus_works_after_collab_task1bc"] = (
         collaborator_metrics_task1bc["oceanus_works_after_collab_task1bc"].fillna(0).astype(int)
     )
 
+    collaborator_metrics_task1bc["oceanus_delta_task1bc"] = (
+        collaborator_metrics_task1bc["oceanus_delta_task1bc"].fillna(0).astype(int)
+    )
+
     collaborator_metrics_task1bc["bubble_size_task1bc"] = (
         collaborator_metrics_task1bc["collaborations_with_sailor_task1bc"]
         + collaborator_metrics_task1bc["oceanus_works_after_collab_task1bc"]
     ).clip(lower=1)
+
+    collaborator_pre_post_task1bc = collaborator_metrics_task1bc[
+        collaborator_metrics_task1bc["role_task1bc"] == "Direct collaborator"
+    ][
+        [
+            "collaborator_name_task1bc",
+            "role_task1bc",
+            "collaborations_with_sailor_task1bc",
+            "oceanus_works_before_collab_task1bc",
+            "oceanus_works_after_collab_task1bc",
+            "oceanus_delta_task1bc",
+        ]
+    ].copy()
+
+    collaborator_pre_post_task1bc = collaborator_pre_post_task1bc.sort_values(
+        ["oceanus_delta_task1bc", "oceanus_works_after_collab_task1bc"],
+        ascending=[False, False],
+    ).head(20)
 
     # -------------------------------------------------
     # 7. Ego network
@@ -861,6 +1172,11 @@ def _(edges_df, nodes_df, nx, pd):
             {
                 "source_task1bc": edge_src_task1bc,
                 "target_task1bc": edge_tgt_task1bc,
+                "edge_relation_task1bc": (
+                    "Direct tie to Sailor"
+                    if (edge_src_task1bc == sailor_id_task1bc or edge_tgt_task1bc == sailor_id_task1bc)
+                    else "Indirect community tie"
+                ),
                 "x_task1bc": pos_task1bc[edge_src_task1bc][0],
                 "y_task1bc": pos_task1bc[edge_src_task1bc][1],
                 "x2_task1bc": pos_task1bc[edge_tgt_task1bc][0],
@@ -870,6 +1186,7 @@ def _(edges_df, nodes_df, nx, pd):
         ]
     )
     return (
+        collaborator_pre_post_task1bc,
         collaborator_metrics_task1bc,
         ego_edges_df_task1bc,
         ego_nodes_df_task1bc,
@@ -879,27 +1196,58 @@ def _(edges_df, nodes_df, nx, pd):
 @app.cell(hide_code=True)
 def _(
     alt,
+    apply_dark_altair_theme,
+    collaborator_pre_post_task1bc,
     collaborator_metrics_task1bc,
     ego_edges_df_task1bc,
     ego_nodes_df_task1bc,
 ):
+    role_color_scale_task1bc = alt.Scale(
+        domain=["Sailor Shift", "Direct collaborator", "Indirect collaborator"],
+        range=["#e11d48", "#3b82f6", "#f59e0b"],
+    )
+
     collaborator_select_task1bc = alt.selection_point(
         fields=["collaborator_name_task1bc"],
         empty="all"
     )
 
     ego_edge_chart_task1bc = alt.Chart(ego_edges_df_task1bc).mark_rule(
-        strokeWidth=0.8,
-        opacity=0.18,
-        color="lightgray"
+        strokeCap="round"
     ).encode(
         x=alt.X("x_task1bc:Q", axis=None),
         y=alt.Y("y_task1bc:Q", axis=None),
         x2="x2_task1bc:Q",
         y2="y2_task1bc:Q",
+        strokeWidth=alt.StrokeWidth(
+            "edge_relation_task1bc:N",
+            scale=alt.Scale(
+                domain=["Direct tie to Sailor", "Indirect community tie"],
+                range=[2.2, 1.1],
+            ),
+            legend=alt.Legend(title="Edge relation"),
+        ),
+        strokeDash=alt.StrokeDash(
+            "edge_relation_task1bc:N",
+            scale=alt.Scale(
+                domain=["Direct tie to Sailor", "Indirect community tie"],
+                range=[[1, 0], [5, 4]],
+            ),
+            legend=None,
+        ),
+        color=alt.Color(
+            "edge_relation_task1bc:N",
+            scale=alt.Scale(
+                domain=["Direct tie to Sailor", "Indirect community tie"],
+                range=["#1f2937", "#94a3b8"],
+            ),
+            legend=None,
+        ),
+        opacity=alt.value(0.9),
     )
 
     ego_node_chart_task1bc = alt.Chart(ego_nodes_df_task1bc).mark_circle(
+        filled=True,
         stroke="black",
         strokeWidth=0.8
     ).encode(
@@ -910,7 +1258,7 @@ def _(
             scale=alt.Scale(range=[250, 2600]),
             legend=alt.Legend(title="Collaborations with Sailor")
         ),
-        color=alt.Color("role_task1bc:N", title="Role"),
+        color=alt.Color("role_task1bc:N", title="Role", scale=role_color_scale_task1bc),
         opacity=alt.condition(collaborator_select_task1bc, alt.value(1), alt.value(0.18)),
         tooltip=[
             alt.Tooltip("collaborator_name_task1bc:N", title="Artist / group"),
@@ -925,7 +1273,8 @@ def _(
     ego_text_chart_task1bc = alt.Chart(ego_nodes_df_task1bc).mark_text(
         dx=8,
         dy=-8,
-        fontSize=10
+        fontSize=10,
+        color="black"
     ).encode(
         x="x_task1bc:Q",
         y="y_task1bc:Q",
@@ -948,7 +1297,7 @@ def _(
 
     bubble_chart_task1bc = (
         alt.Chart(collaborator_metrics_task1bc)
-        .mark_circle(stroke="black", strokeWidth=0.8, opacity=0.85)
+        .mark_circle(filled=True, stroke="black", strokeWidth=0.8, opacity=0.85)
         .encode(
             x=alt.X(
                 "collaborations_with_sailor_task1bc:Q",
@@ -963,14 +1312,16 @@ def _(
                 scale=alt.Scale(range=[120, 1600]),
                 title="Overall activity"
             ),
-            color=alt.Color("role_task1bc:N", title="Role"),
+            color=alt.Color("role_task1bc:N", title="Role", scale=role_color_scale_task1bc),
             opacity=alt.condition(collaborator_select_task1bc, alt.value(1), alt.value(0.18)),
             tooltip=[
                 alt.Tooltip("collaborator_name_task1bc:N", title="Artist / group"),
                 alt.Tooltip("role_task1bc:N", title="Role"),
                 alt.Tooltip("collaborator_type_task1bc:N", title="Node type"),
                 alt.Tooltip("collaborations_with_sailor_task1bc:Q", title="Collaborations with Sailor"),
+                alt.Tooltip("oceanus_works_before_collab_task1bc:Q", title="Oceanus Folk works before first collaboration"),
                 alt.Tooltip("oceanus_works_after_collab_task1bc:Q", title="Oceanus Folk works after collaboration"),
+                alt.Tooltip("oceanus_delta_task1bc:Q", title="After - before"),
                 alt.Tooltip("collaborated_on_task1bc:N", title="Collaborated on"),
             ],
         )
@@ -985,68 +1336,102 @@ def _(
         }
     )
 
-    detail_base_task1bc = (
-        alt.Chart(collaborator_metrics_task1bc)
-        .transform_filter(collaborator_select_task1bc)
-        .transform_window(row_task1bc="row_number()")
+    pre_post_range_chart_task1bc = alt.Chart(collaborator_pre_post_task1bc).mark_rule(
+        color="#64748b",
+        strokeWidth=2,
+        opacity=0.9,
+    ).encode(
+        x=alt.X(
+            "oceanus_works_before_collab_task1bc:Q",
+            title="Oceanus Folk works connected to collaborator",
+        ),
+        x2="oceanus_works_after_collab_task1bc:Q",
+        y=alt.Y(
+            "collaborator_name_task1bc:N",
+            sort=alt.SortField(field="oceanus_delta_task1bc", order="descending"),
+            title="Direct collaborator",
+        ),
+        opacity=alt.condition(collaborator_select_task1bc, alt.value(1), alt.value(0.2)),
+        tooltip=[
+            alt.Tooltip("collaborator_name_task1bc:N", title="Collaborator"),
+            alt.Tooltip("oceanus_works_before_collab_task1bc:Q", title="Before first collaboration"),
+            alt.Tooltip("oceanus_works_after_collab_task1bc:Q", title="After first collaboration"),
+            alt.Tooltip("oceanus_delta_task1bc:Q", title="After - before"),
+        ],
     )
 
-    detail_col1_task1bc = detail_base_task1bc.mark_text(align="left").encode(
-        y=alt.Y("row_task1bc:O", axis=None),
-        text=alt.Text("collaborator_name_task1bc:N"),
-    ).properties(width=170, title="Artist / group")
-
-    detail_col2_task1bc = detail_base_task1bc.mark_text(align="left").encode(
-        y=alt.Y("row_task1bc:O", axis=None),
-        text=alt.Text("role_task1bc:N"),
-    ).properties(width=140, title="Role")
-
-    detail_col3_task1bc = detail_base_task1bc.mark_text(align="left").encode(
-        y=alt.Y("row_task1bc:O", axis=None),
-        text=alt.Text("collaborations_with_sailor_task1bc:Q"),
-    ).properties(width=120, title="With Sailor")
-
-    detail_col4_task1bc = detail_base_task1bc.mark_text(align="left").encode(
-        y=alt.Y("row_task1bc:O", axis=None),
-        text=alt.Text("oceanus_works_after_collab_task1bc:Q"),
-    ).properties(width=180, title="Oceanus works after")
-
-    detail_col5_task1bc = detail_base_task1bc.mark_text(align="left").encode(
-        y=alt.Y("row_task1bc:O", axis=None),
-        text=alt.Text("collaborated_on_task1bc:N"),
-    ).properties(width=380, title="Collaborated on")
-
-    detail_table_task1bc = (
-        alt.hconcat(
-            detail_col1_task1bc,
-            detail_col2_task1bc,
-            detail_col3_task1bc,
-            detail_col4_task1bc,
-            detail_col5_task1bc,
-            spacing=12,
+    pre_post_points_chart_task1bc = (
+        alt.Chart(collaborator_pre_post_task1bc)
+        .transform_fold(
+            ["oceanus_works_before_collab_task1bc", "oceanus_works_after_collab_task1bc"],
+            as_=["period_key_task1bc", "works_count_task1bc"],
         )
-        .resolve_scale(y="shared")
-        .properties(
-            title={
-                "text": "Detail table",
-                "subtitle": "Selected collaborator from the network",
-                "subtitleFontSize": 12,
-                "fontSize": 15,
-            }
+        .transform_calculate(
+            period_task1bc=(
+                "datum.period_key_task1bc === 'oceanus_works_before_collab_task1bc'"
+                " ? 'Before first collaboration' : 'After first collaboration'"
+            )
+        )
+        .mark_circle(stroke="black", strokeWidth=0.6, size=90)
+        .encode(
+            x=alt.X("works_count_task1bc:Q", title="Oceanus Folk works connected to collaborator"),
+            y=alt.Y(
+                "collaborator_name_task1bc:N",
+                sort=alt.SortField(field="oceanus_delta_task1bc", order="descending"),
+                title="Direct collaborator",
+            ),
+            color=alt.Color(
+                "period_task1bc:N",
+                scale=alt.Scale(
+                    domain=["Before first collaboration", "After first collaboration"],
+                    range=["#f59e0b", "#38bdf8"],
+                ),
+                title="Period",
+            ),
+            opacity=alt.condition(collaborator_select_task1bc, alt.value(1), alt.value(0.2)),
+            tooltip=[
+                alt.Tooltip("collaborator_name_task1bc:N", title="Collaborator"),
+                alt.Tooltip("period_task1bc:N", title="Period"),
+                alt.Tooltip("works_count_task1bc:Q", title="Oceanus Folk works"),
+                alt.Tooltip("oceanus_delta_task1bc:Q", title="After - before"),
+            ],
         )
     )
 
-    ((ego_network_chart_task1bc | bubble_chart_task1bc) & detail_table_task1bc).configure_view(
-        strokeWidth=0
+    pre_post_chart_task1bc = (pre_post_range_chart_task1bc + pre_post_points_chart_task1bc).properties(
+        width=860,
+        height=320,
+        title={
+            "text": "Collaborator impact before vs after first collaboration with Sailor",
+            "subtitle": "Top direct collaborators ranked by Oceanus Folk lift (after - before)",
+            "subtitleFontSize": 12,
+            "fontSize": 15,
+        },
     )
+
+    task1bc_dashboard_chart = (
+        (ego_network_chart_task1bc | bubble_chart_task1bc)
+        & pre_post_chart_task1bc
+    ).configure_view(strokeWidth=0)
+    apply_dark_altair_theme(task1bc_dashboard_chart)
     return
 
 
 @app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    This view combines Sailor Shift’s collaboration network with a comparison of collaborator activity in the broader Oceanus Folk community. The network shows who is directly or indirectly connected to Sailor, while the bubble chart compares collaborators by the number of collaborations with Sailor and the number of Oceanus Folk works/releases they are associated with after first collaborating with her. Collaborators in the upper-right of the chart are the strongest candidates for carrying Sailor’s influence into the broader Oceanus Folk community, since they are both closely connected to her and active in Oceanus Folk afterward.
-    """)
+def _(collaborator_pre_post_task1bc, mo):
+    if len(collaborator_pre_post_task1bc) == 0:
+        _collab_takeaway_text_task1bc = (
+            "Story takeaway: no direct collaborator has enough date coverage for a before/after comparison."
+        )
+    else:
+        top_lift_row_task1bc = collaborator_pre_post_task1bc.iloc[0]
+        _collab_takeaway_text_task1bc = (
+            f"Story takeaway: **{top_lift_row_task1bc['collaborator_name_task1bc']}** shows the largest "
+            f"post-collaboration Oceanus Folk lift (**{int(top_lift_row_task1bc['oceanus_delta_task1bc'])}** works), "
+            "supporting the claim that Sailor’s collaboration network helps propagate the genre."
+        )
+
+    mo.md(_collab_takeaway_text_task1bc)
     return
 
 
@@ -1286,10 +1671,10 @@ def _(centrality_metrics_df_task1d):
 
 
 @app.cell(hide_code=True)
-def _(alt, centrality_metrics_df_task1d):
+def _(alt, apply_dark_altair_theme, centrality_metrics_df_task1d):
     top_centrality_artists_task1d = centrality_metrics_df_task1d.head(20).copy()
 
-    alt.Chart(top_centrality_artists_task1d).mark_bar().encode(
+    top_centrality_chart_task1d = alt.Chart(top_centrality_artists_task1d).mark_bar().encode(
         x=alt.X("eigenvector_centrality_task1d:Q", title="Eigenvector centrality"),
         y=alt.Y("artist_name_task1d:N", sort="-x", title="Artist"),
         tooltip=[
@@ -1308,8 +1693,9 @@ def _(alt, centrality_metrics_df_task1d):
             "subtitle": "Literature-based network metrics for identifying influential actors",
             "subtitleFontSize": 12,
             "fontSize": 16,
-        }
+        },
     ).configure_view(strokeWidth=0)
+    apply_dark_altair_theme(top_centrality_chart_task1d)
     return
 
 
@@ -1325,9 +1711,19 @@ def _(mo):
 def _(collaboration_pairs_df_task1d, nodes_df, nx, pd):
     temporal_rows_task1d = []
 
-    if len(collaboration_pairs_df_task1d) > 0:
+    collaboration_pairs_with_year_task1d = collaboration_pairs_df_task1d.copy()
+    collaboration_pairs_with_year_task1d["anchor_year_num_task1d"] = pd.to_numeric(
+        collaboration_pairs_with_year_task1d["anchor_year_task1d"],
+        errors="coerce",
+    )
+
+    if len(collaboration_pairs_with_year_task1d) > 0:
         years_task1d = sorted(
-            collaboration_pairs_df_task1d["anchor_year_task1d"].dropna().astype(int).unique().tolist()
+            collaboration_pairs_with_year_task1d["anchor_year_num_task1d"]
+            .dropna()
+            .astype(int)
+            .unique()
+            .tolist()
         )
     else:
         years_task1d = []
@@ -1335,9 +1731,9 @@ def _(collaboration_pairs_df_task1d, nodes_df, nx, pd):
     for current_year_task1d in years_task1d:
         graph_year_task1d = nx.Graph()
 
-        current_pairs_task1d = collaboration_pairs_df_task1d[
-            collaboration_pairs_df_task1d["anchor_year_task1d"].notna()
-            & (collaboration_pairs_df_task1d["anchor_year_task1d"].astype(int) <= current_year_task1d)
+        current_pairs_task1d = collaboration_pairs_with_year_task1d[
+            collaboration_pairs_with_year_task1d["anchor_year_num_task1d"].notna()
+            & (collaboration_pairs_with_year_task1d["anchor_year_num_task1d"] <= current_year_task1d)
         ].copy()
 
         edge_weight_summary_year_task1d = (
@@ -1378,13 +1774,29 @@ def _(collaboration_pairs_df_task1d, nodes_df, nx, pd):
 
 
 @app.cell(hide_code=True)
-def _(alt, temporal_centrality_df_task1d):
+def _(
+    alt,
+    apply_dark_altair_theme,
+    filtered_story_milestones_task1,
+    global_year_filter_task1,
+    temporal_centrality_df_task1d,
+):
+    _temporal_year_min_task1, _temporal_year_max_task1 = global_year_filter_task1.value
+
     sailor_temporal_metrics_task1d = temporal_centrality_df_task1d[
         temporal_centrality_df_task1d["artist_name_task1d"].astype(str).str.contains("Sailor Shift", case=False, na=False)
     ].copy()
 
-    alt.Chart(sailor_temporal_metrics_task1d).mark_line(point=True).encode(
-        x=alt.X("year_task1d:O", title="Year"),
+    sailor_temporal_metrics_task1d = sailor_temporal_metrics_task1d[
+        sailor_temporal_metrics_task1d["year_task1d"].between(_temporal_year_min_task1, _temporal_year_max_task1)
+    ].copy()
+
+    sailor_temporal_chart_task1d = alt.Chart(sailor_temporal_metrics_task1d).mark_line(
+        point=True,
+        strokeWidth=2.4,
+        color="#38bdf8",
+    ).encode(
+        x=alt.X("year_task1d:O", title="Year", sort="ascending"),
         y=alt.Y("degree_centrality_task1d:Q", title="Degree centrality"),
         tooltip=[
             alt.Tooltip("year_task1d:O", title="Year"),
@@ -1392,6 +1804,34 @@ def _(alt, temporal_centrality_df_task1d):
             alt.Tooltip("degree_task1d:Q", title="Degree"),
             alt.Tooltip("degree_centrality_task1d:Q", title="Degree centrality", format=".4f"),
         ],
+    )
+
+    temporal_milestone_rules_task1d = alt.Chart(filtered_story_milestones_task1).mark_rule(
+        color="#f59e0b",
+        strokeDash=[6, 4],
+        opacity=0.55,
+    ).encode(
+        x=alt.X("year_task1:O", sort="ascending"),
+    )
+
+    temporal_milestone_labels_task1d = alt.Chart(filtered_story_milestones_task1).mark_text(
+        angle=270,
+        align="left",
+        baseline="top",
+        dx=7,
+        dy=8,
+        fontSize=10,
+        color="#fbbf24",
+    ).encode(
+        x=alt.X("year_task1:O", sort="ascending"),
+        y=alt.value(8),
+        text="milestone_task1:N",
+    )
+
+    temporal_chart_with_milestones_task1d = (
+        sailor_temporal_chart_task1d
+        + temporal_milestone_rules_task1d
+        + temporal_milestone_labels_task1d
     ).properties(
         width=760,
         height=280,
@@ -1400,8 +1840,9 @@ def _(alt, temporal_centrality_df_task1d):
             "subtitle": "Cumulative degree centrality across yearly collaboration snapshots",
             "subtitleFontSize": 12,
             "fontSize": 16,
-        }
+        },
     ).configure_view(strokeWidth=0)
+    apply_dark_altair_theme(temporal_chart_with_milestones_task1d)
     return
 
 
@@ -1414,19 +1855,25 @@ def _(mo):
 
 
 @app.cell
-def _(centrality_metrics_df_task1d, temporal_centrality_df_task1d, pd):
-    if len(temporal_centrality_df_task1d) > 0:
-        first_year_task1d = int(temporal_centrality_df_task1d["year_task1d"].min())
-        latest_year_task1d = int(temporal_centrality_df_task1d["year_task1d"].max())
+def _(centrality_metrics_df_task1d, global_year_filter_task1, temporal_centrality_df_task1d, pd):
+    _breakout_year_min_task1, _breakout_year_max_task1 = global_year_filter_task1.value
 
-        early_snapshot_task1d = temporal_centrality_df_task1d[
-            temporal_centrality_df_task1d["year_task1d"] == first_year_task1d
+    filtered_temporal_centrality_task1d = temporal_centrality_df_task1d[
+        temporal_centrality_df_task1d["year_task1d"].between(_breakout_year_min_task1, _breakout_year_max_task1)
+    ].copy()
+
+    if len(filtered_temporal_centrality_task1d) > 0:
+        first_year_task1d = int(filtered_temporal_centrality_task1d["year_task1d"].min())
+        latest_year_task1d = int(filtered_temporal_centrality_task1d["year_task1d"].max())
+
+        early_snapshot_task1d = filtered_temporal_centrality_task1d[
+            filtered_temporal_centrality_task1d["year_task1d"] == first_year_task1d
         ][["artist_id_task1d", "degree_centrality_task1d"]].rename(
             columns={"degree_centrality_task1d": "early_degree_centrality_task1d"}
         )
 
-        latest_snapshot_task1d = temporal_centrality_df_task1d[
-            temporal_centrality_df_task1d["year_task1d"] == latest_year_task1d
+        latest_snapshot_task1d = filtered_temporal_centrality_task1d[
+            filtered_temporal_centrality_task1d["year_task1d"] == latest_year_task1d
         ][["artist_id_task1d", "artist_name_task1d", "degree_centrality_task1d", "degree_task1d"]].rename(
             columns={
                 "degree_centrality_task1d": "latest_degree_centrality_task1d",
@@ -1488,11 +1935,49 @@ def _(centrality_metrics_df_task1d, temporal_centrality_df_task1d, pd):
     return (breakout_candidates_task1d,)
 
 
+@app.cell
+def _(breakout_candidates_task1d, pd):
+    breakout_components_task1d = breakout_candidates_task1d.head(12).copy()
+    breakout_components_task1d["growth_component_task1d"] = (
+        0.4 * breakout_components_task1d["growth_task1d"]
+    )
+    breakout_components_task1d["betweenness_component_task1d"] = (
+        0.3 * breakout_components_task1d["betweenness_centrality_task1d"].fillna(0.0)
+    )
+    breakout_components_task1d["eigenvector_component_task1d"] = (
+        0.3 * breakout_components_task1d["eigenvector_centrality_task1d"].fillna(0.0)
+    )
+
+    breakout_component_long_task1d = breakout_components_task1d.melt(
+        id_vars=["artist_name_task1d", "breakout_score_task1d"],
+        value_vars=[
+            "growth_component_task1d",
+            "betweenness_component_task1d",
+            "eigenvector_component_task1d",
+        ],
+        var_name="component_key_task1d",
+        value_name="component_value_task1d",
+    )
+
+    component_label_map_task1d = {
+        "growth_component_task1d": "Growth contribution (40%)",
+        "betweenness_component_task1d": "Betweenness contribution (30%)",
+        "eigenvector_component_task1d": "Eigenvector contribution (30%)",
+    }
+    breakout_component_long_task1d["component_label_task1d"] = breakout_component_long_task1d[
+        "component_key_task1d"
+    ].map(component_label_map_task1d)
+    return (breakout_component_long_task1d,)
+
+
 @app.cell(hide_code=True)
-def _(alt, breakout_candidates_task1d):
+def _(alt, apply_dark_altair_theme, breakout_candidates_task1d):
     breakout_plot_df_task1d = breakout_candidates_task1d.head(25).copy()
 
-    alt.Chart(breakout_plot_df_task1d).mark_circle(stroke="black", strokeWidth=0.6).encode(
+    breakout_chart_task1d = alt.Chart(breakout_plot_df_task1d).mark_circle(
+        stroke="black",
+        strokeWidth=0.6
+    ).encode(
         x=alt.X("growth_task1d:Q", title="Growth in degree centrality"),
         y=alt.Y("eigenvector_centrality_task1d:Q", title="Eigenvector centrality"),
         color=alt.Color("betweenness_centrality_task1d:Q", title="Betweenness centrality"),
@@ -1513,16 +1998,64 @@ def _(alt, breakout_candidates_task1d):
             "subtitle": "Candidates based on growth, bridging position, and ties to influential artists",
             "subtitleFontSize": 12,
             "fontSize": 16,
-        }
+        },
     ).configure_view(strokeWidth=0)
+    apply_dark_altair_theme(breakout_chart_task1d)
     return
 
 
 @app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    These additional views translate the literature review into the analysis pipeline. Degree centrality captures how directly connected an artist is, betweenness centrality highlights artists that bridge different parts of the network, and eigenvector centrality emphasizes connections to already influential artists. The temporal view shows whether Sailor Shift’s structural importance grows steadily or in bursts, while the breakout chart highlights artists whose network position suggests future prominence.
-    """)
+def _(alt, apply_dark_altair_theme, breakout_component_long_task1d):
+    breakout_components_chart_task1d = alt.Chart(breakout_component_long_task1d).mark_bar().encode(
+        x=alt.X("sum(component_value_task1d):Q", title="Weighted contribution to breakout score"),
+        y=alt.Y("artist_name_task1d:N", sort="-x", title="Top breakout candidates"),
+        color=alt.Color(
+            "component_label_task1d:N",
+            title="Score component",
+            scale=alt.Scale(
+                domain=[
+                    "Growth contribution (40%)",
+                    "Betweenness contribution (30%)",
+                    "Eigenvector contribution (30%)",
+                ],
+                range=["#22c55e", "#f59e0b", "#38bdf8"],
+            ),
+        ),
+        tooltip=[
+            alt.Tooltip("artist_name_task1d:N", title="Artist"),
+            alt.Tooltip("component_label_task1d:N", title="Component"),
+            alt.Tooltip("component_value_task1d:Q", title="Weighted value", format=".4f"),
+            alt.Tooltip("breakout_score_task1d:Q", title="Total breakout score", format=".4f"),
+        ],
+    ).properties(
+        width=760,
+        height=360,
+        title={
+            "text": "Why these artists rank as breakout candidates",
+            "subtitle": "Breakout score decomposition by weighted component",
+            "subtitleFontSize": 12,
+            "fontSize": 16,
+        },
+    ).configure_view(strokeWidth=0)
+    apply_dark_altair_theme(breakout_components_chart_task1d)
+    return
+
+
+@app.cell(hide_code=True)
+def _(breakout_candidates_task1d, mo):
+    if len(breakout_candidates_task1d) == 0:
+        _breakout_takeaway_text_task1d = (
+            "Story takeaway: no breakout candidate could be ranked for the selected time window."
+        )
+    else:
+        top_breakout_task1d = breakout_candidates_task1d.iloc[0]
+        _breakout_takeaway_text_task1d = (
+            f"Story takeaway: the current top breakout candidate is **{top_breakout_task1d['artist_name_task1d']}** "
+            f"with a composite score of **{top_breakout_task1d['breakout_score_task1d']:.4f}**. "
+            "Use the contribution chart to verify whether growth, betweenness, or eigenvector influence drives that rank."
+        )
+
+    mo.md(_breakout_takeaway_text_task1d)
     return
 
 
