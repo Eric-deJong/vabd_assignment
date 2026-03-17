@@ -8,11 +8,12 @@ app = marimo.App(width="full")
 def _():
     import marimo as mo
     import altair as alt
+    import numpy as np
     import pandas as pd
     import json
     import networkx as nx
 
-    return alt, json, mo, nx, pd
+    return alt, json, mo, np, nx, pd
 
 
 @app.cell
@@ -1096,22 +1097,12 @@ def _(mo):
         value=5,
         label="Recent momentum window (years)",
     )
-    q3a_profile_dd = mo.ui.dropdown(
-        options=[
-            "Balanced",
-            "Momentum-first",
-            "Collaboration-first",
-            "Genre-expansion-first",
-        ],
-        value="Balanced",
-        label="Prediction profile",
-    )
-    mo.hstack([q3a_window_slider, q3a_profile_dd], gap="2rem")
-    return q3a_profile_dd, q3a_window_slider
+    q3a_window_slider
+    return (q3a_window_slider,)
 
 
 @app.cell
-def _(G, pd, q3a_profile_dd, q3a_window_slider):
+def _(G, np, pd, q3a_window_slider):
     q3a_rows = []
     for q3a_source, q3a_target, q3a_attrs in G.edges(data=True):
         if q3a_attrs.get("Edge Type") != "PerformerOf":
@@ -1178,45 +1169,17 @@ def _(G, pd, q3a_profile_dd, q3a_window_slider):
         .reset_index(name="recent_genre_reach_q3a")
     )
 
-    q3a_recent_song_artist = q3a_recent_df[["song_id_q3a", "artist_q3a"]].drop_duplicates()
-    q3a_collab_pairs = []
-    for _, q3a_song_group in q3a_recent_song_artist.groupby("song_id_q3a"):
-        q3a_artists_on_song = q3a_song_group["artist_q3a"].tolist()
-        if len(q3a_artists_on_song) < 2:
-            continue
-        for q3a_artist in q3a_artists_on_song:
-            for q3a_other_artist in q3a_artists_on_song:
-                if q3a_artist != q3a_other_artist:
-                    q3a_collab_pairs.append(
-                        {"artist_q3a": q3a_artist, "collaborator_q3a": q3a_other_artist}
-                    )
-
-    if len(q3a_collab_pairs) > 0:
-        q3a_collab_recent = (
-            pd.DataFrame(q3a_collab_pairs)
-            .drop_duplicates()
-            .groupby("artist_q3a")["collaborator_q3a"]
-            .nunique()
-            .reset_index(name="recent_collaborators_q3a")
-        )
-    else:
-        q3a_collab_recent = pd.DataFrame(
-            columns=["artist_q3a", "recent_collaborators_q3a"]
-        )
-
     q3a_scores = (
         q3a_of_total
         .merge(q3a_of_last_year, on="artist_q3a", how="left")
         .merge(q3a_of_recent, on="artist_q3a", how="left")
         .merge(q3a_of_prior, on="artist_q3a", how="left")
         .merge(q3a_genre_reach_recent, on="artist_q3a", how="left")
-        .merge(q3a_collab_recent, on="artist_q3a", how="left")
         .fillna({
             "of_last_year_q3a": q3a_prior_start,
             "of_recent_songs_q3a": 0,
             "of_prior_songs_q3a": 0,
             "recent_genre_reach_q3a": 0,
-            "recent_collaborators_q3a": 0,
         })
     )
     q3a_scores = q3a_scores.infer_objects(copy=False)
@@ -1238,110 +1201,95 @@ def _(G, pd, q3a_profile_dd, q3a_window_slider):
         & (q3a_scores["of_total_songs_q3a"] >= 3)
     ].copy()
 
-    for q3a_metric_col in [
+    q3a_metric_cols = [
         "of_recent_songs_q3a",
         "of_growth_q3a",
-        "recent_collaborators_q3a",
         "recent_genre_reach_q3a",
         "catalog_depth_q3a",
         "of_recency_signal_q3a",
-    ]:
+    ]
+    q3a_metric_labels = {
+        "of_recent_songs_q3a": "Recent OF output",
+        "of_growth_q3a": "Growth vs prior window",
+        "recent_genre_reach_q3a": "Recent genre reach",
+        "catalog_depth_q3a": "Oceanus Folk catalog depth",
+        "of_recency_signal_q3a": "Recency of OF output",
+    }
+
+    for q3a_metric_col in q3a_metric_cols:
+        q3a_min_metric = q3a_scores[q3a_metric_col].min()
         q3a_max_metric = q3a_scores[q3a_metric_col].max()
+        q3a_metric_span = q3a_max_metric - q3a_min_metric
         q3a_scores[f"{q3a_metric_col}_norm_q3a"] = (
-            (q3a_scores[q3a_metric_col] / q3a_max_metric) * 100 if q3a_max_metric > 0 else 0
+            ((q3a_scores[q3a_metric_col] - q3a_min_metric) / q3a_metric_span) * 100
+            if q3a_metric_span > 0
+            else 0
         )
 
-    q3a_weight_sets = {
-        "Balanced": {
-            "recent": 0.30,
-            "growth": 0.20,
-            "collabs": 0.18,
-            "genre": 0.12,
-            "catalog": 0.12,
-            "recency": 0.08,
-        },
-        "Momentum-first": {
-            "recent": 0.42,
-            "growth": 0.26,
-            "collabs": 0.10,
-            "genre": 0.08,
-            "catalog": 0.08,
-            "recency": 0.06,
-        },
-        "Collaboration-first": {
-            "recent": 0.22,
-            "growth": 0.16,
-            "collabs": 0.34,
-            "genre": 0.10,
-            "catalog": 0.10,
-            "recency": 0.08,
-        },
-        "Genre-expansion-first": {
-            "recent": 0.22,
-            "growth": 0.14,
-            "collabs": 0.14,
-            "genre": 0.30,
-            "catalog": 0.10,
-            "recency": 0.10,
-        },
-    }
-    q3a_weights = q3a_weight_sets[q3a_profile_dd.value]
+    def q3a_compute_critic_weights(q3a_frame, q3a_columns):
+        q3a_norm = pd.DataFrame(index=q3a_frame.index)
+        for q3a_col in q3a_columns:
+            q3a_col_min = q3a_frame[q3a_col].min()
+            q3a_col_max = q3a_frame[q3a_col].max()
+            q3a_col_span = q3a_col_max - q3a_col_min
+            q3a_norm[q3a_col] = (
+                (q3a_frame[q3a_col] - q3a_col_min) / q3a_col_span
+                if q3a_col_span > 0
+                else 0.0
+            )
 
-    q3a_scores["prediction_score_q3a"] = (
-        q3a_weights["recent"] * q3a_scores["of_recent_songs_q3a_norm_q3a"]
-        + q3a_weights["growth"] * q3a_scores["of_growth_q3a_norm_q3a"]
-        + q3a_weights["collabs"] * q3a_scores["recent_collaborators_q3a_norm_q3a"]
-        + q3a_weights["genre"] * q3a_scores["recent_genre_reach_q3a_norm_q3a"]
-        + q3a_weights["catalog"] * q3a_scores["catalog_depth_q3a_norm_q3a"]
-        + q3a_weights["recency"] * q3a_scores["of_recency_signal_q3a_norm_q3a"]
-    ).round(1)
+        q3a_sigma = q3a_norm.std(ddof=0)
+        q3a_corr = q3a_norm.corr().fillna(0.0)
+        q3a_information = q3a_sigma * (1 - q3a_corr).sum(axis=1)
+        q3a_information = q3a_information.clip(lower=0.0)
+        q3a_information_sum = float(q3a_information.sum())
+
+        if q3a_information_sum <= 0:
+            q3a_equal_weight = 1 / len(q3a_columns)
+            return {q3a_col: q3a_equal_weight for q3a_col in q3a_columns}
+
+        return {
+            q3a_col: float(q3a_information[q3a_col] / q3a_information_sum)
+            for q3a_col in q3a_columns
+        }
+
+    q3a_weights = q3a_compute_critic_weights(q3a_scores, q3a_metric_cols)
+
+    q3a_scores["prediction_score_q3a"] = np.zeros(len(q3a_scores), dtype=float)
+    for q3a_metric_col in q3a_metric_cols:
+        q3a_scores["prediction_score_q3a"] += (
+            q3a_weights[q3a_metric_col] * q3a_scores[f"{q3a_metric_col}_norm_q3a"]
+        )
+    q3a_scores["prediction_score_q3a"] = q3a_scores["prediction_score_q3a"].round(1)
 
     q3a_top3 = q3a_scores.sort_values(
         [
             "prediction_score_q3a",
             "of_recent_songs_q3a",
-            "recent_collaborators_q3a",
             "of_total_songs_q3a",
             "of_last_year_q3a",
         ],
-        ascending=[False, False, False, False, False],
+        ascending=[False, False, False, False],
     ).head(3).copy()
     q3a_top3["rank_q3a"] = range(1, len(q3a_top3) + 1)
 
-    q3a_component_long = q3a_top3.melt(
-        id_vars=[
-            "artist_q3a",
-            "rank_q3a",
-            "prediction_score_q3a",
-            "artist_state_q3a",
-        ],
-        value_vars=[
-            "of_recent_songs_q3a_norm_q3a",
-            "of_growth_q3a_norm_q3a",
-            "recent_collaborators_q3a_norm_q3a",
-            "recent_genre_reach_q3a_norm_q3a",
-            "catalog_depth_q3a_norm_q3a",
-            "of_recency_signal_q3a_norm_q3a",
-        ],
-        var_name="metric_key_q3a",
-        value_name="metric_score_q3a",
+    q3a_weight_table = pd.DataFrame(
+        {
+            "metric_key_q3a": q3a_metric_cols,
+            "metric_label_q3a": [q3a_metric_labels[q3a_metric_col] for q3a_metric_col in q3a_metric_cols],
+            "weight_q3a": [q3a_weights[q3a_metric_col] for q3a_metric_col in q3a_metric_cols],
+        }
     )
-    q3a_component_map = {
-        "of_recent_songs_q3a_norm_q3a": "Recent OF output",
-        "of_growth_q3a_norm_q3a": "Growth vs prior window",
-        "recent_collaborators_q3a_norm_q3a": "Recent collaborator breadth",
-        "recent_genre_reach_q3a_norm_q3a": "Recent genre reach",
-        "catalog_depth_q3a_norm_q3a": "Oceanus Folk catalog depth",
-        "of_recency_signal_q3a_norm_q3a": "Recency of OF output",
-    }
-    q3a_component_long["metric_label_q3a"] = q3a_component_long["metric_key_q3a"].map(q3a_component_map)
+    q3a_weight_table["weight_pct_q3a"] = (q3a_weight_table["weight_q3a"] * 100).round(1)
+    q3a_weight_method_q3a = "CRITIC objective weights"
 
     q3a_prediction_window = f"{q3a_current_year + 1}-{q3a_current_year + 5}"
     return (
-        q3a_component_long,
         q3a_prediction_window,
         q3a_recent_start,
         q3a_top3,
+        q3a_weight_method_q3a,
+        q3a_weight_table,
         q3a_window_years,
     )
 
@@ -1350,14 +1298,13 @@ def _(G, pd, q3a_profile_dd, q3a_window_slider):
 def _(
     alt,
     mo,
-    q3a_component_long,
     q3a_prediction_window,
     q3a_recent_start,
     q3a_top3,
+    q3a_weight_method_q3a,
+    q3a_weight_table,
     q3a_window_years,
 ):
-    q3a_select = alt.selection_point(fields=["artist_q3a"], empty="none", value=[{"artist_q3a": q3a_top3.iloc[0]["artist_q3a"]}] if len(q3a_top3) > 0 else [])
-
     q3a_rank_chart = (
         alt.Chart(q3a_top3)
         .mark_bar(cornerRadiusEnd=10)
@@ -1376,7 +1323,6 @@ def _(
                 ),
                 title="Candidate type",
             ),
-            opacity=alt.condition(q3a_select, alt.value(1), alt.value(0.55)),
             tooltip=[
                 alt.Tooltip("rank_q3a:Q", title="Rank"),
                 alt.Tooltip("artist_q3a:N", title="Artist"),
@@ -1384,13 +1330,11 @@ def _(
                 alt.Tooltip("prediction_score_q3a:Q", title="Prediction score"),
                 alt.Tooltip("of_recent_songs_q3a:Q", title="Recent OF songs"),
                 alt.Tooltip("of_growth_q3a:Q", title="Growth vs prior window"),
-                alt.Tooltip("recent_collaborators_q3a:Q", title="Recent collaborators"),
                 alt.Tooltip("recent_genre_reach_q3a:Q", title="Recent genre reach"),
                 alt.Tooltip("of_total_songs_q3a:Q", title="Oceanus Folk catalog"),
                 alt.Tooltip("of_last_year_q3a:Q", title="Last OF release"),
             ],
         )
-        .add_params(q3a_select)
         .properties(width=500, height=220)
     )
 
@@ -1404,22 +1348,19 @@ def _(
                 sort=alt.SortField(field="prediction_score_q3a", order="descending"),
             ),
             text=alt.Text("prediction_score_q3a:Q", format=".1f"),
-            opacity=alt.condition(q3a_select, alt.value(1), alt.value(0.55)),
         )
     )
 
-    q3a_component_chart = (
-        alt.Chart(q3a_component_long)
-        .transform_filter(q3a_select)
+    q3a_weight_chart = (
+        alt.Chart(q3a_weight_table)
         .mark_bar(cornerRadiusEnd=8)
         .encode(
-            x=alt.X("metric_score_q3a:Q", title="Normalized component score", scale=alt.Scale(domain=[0, 100])),
+            x=alt.X("weight_pct_q3a:Q", title="Weight (%)", scale=alt.Scale(domain=[0, max(40, q3a_weight_table["weight_pct_q3a"].max() + 5)])),
             y=alt.Y(
                 "metric_label_q3a:N",
                 sort=[
                     "Recent OF output",
                     "Growth vs prior window",
-                    "Recent collaborator breadth",
                     "Recent genre reach",
                     "Oceanus Folk catalog depth",
                     "Recency of OF output",
@@ -1432,7 +1373,6 @@ def _(
                     domain=[
                         "Recent OF output",
                         "Growth vs prior window",
-                        "Recent collaborator breadth",
                         "Recent genre reach",
                         "Oceanus Folk catalog depth",
                         "Recency of OF output",
@@ -1442,22 +1382,21 @@ def _(
                 legend=None,
             ),
             tooltip=[
-                alt.Tooltip("artist_q3a:N", title="Artist"),
-                alt.Tooltip("metric_label_q3a:N", title="Component"),
-                alt.Tooltip("metric_score_q3a:Q", title="Normalized score", format=".1f"),
+                alt.Tooltip("metric_label_q3a:N", title="Signal"),
+                alt.Tooltip("weight_pct_q3a:Q", title="Weight", format=".1f"),
             ],
         )
-        .properties(width=280, height=220, title="Why the selected artist ranks here")
+        .properties(width=280, height=180, title=f"Current weights ({q3a_weight_method_q3a})")
     )
 
     q3a_dashboard = dark_theme(
-        ((q3a_rank_chart + q3a_rank_labels) | q3a_component_chart).properties(
+        ((q3a_rank_chart + q3a_rank_labels) | q3a_weight_chart).properties(
             title=alt.TitleParams(
                 "Three Predicted Next Oceanus Folk Stars",
                 subtitle=(
                     f"Prediction horizon: {q3a_prediction_window} · "
                     f"Recent window: {q3a_recent_start}-{q3a_recent_start + q3a_window_years - 1} · "
-                    "Click a bar to inspect the scoring profile"
+                    "Method: CRITIC objective weights"
                 ),
                 fontSize=17,
                 subtitleFontSize=12,
@@ -1498,8 +1437,17 @@ def _(
 @app.cell
 def _(mo):
     mo.md(r"""
-    ---
-    This predicts the three most likely next Oceanus Folk breakout artists over the coming five years by combining recent Oceanus Folk output, growth relative to an earlier period, collaboration breadth, genre reach, overall Oceanus Folk catalog depth, and recency of release activity. The top cards summarize the leading candidates and their overall scores, while the ranking chart compares the three predictions directly. Selecting an artist reveals the component breakdown behind the score, making the prediction interpretable rather than purely algorithmic. The interactive controls allow the analysis to be adjusted by changing the recent time window and by emphasizing different breakout profiles, such as momentum, collaboration, or genre expansion.
+    **Method**
+
+    The score is based on five signals from the dataset:
+
+    - **Recent OF output:** how many Oceanus Folk songs the artist released in the recent window.
+    - **Growth vs prior window:** whether their Oceanus Folk output increased compared with the previous same-length window.
+    - **Recent genre reach:** how many genres they touched recently.
+    - **Oceanus Folk catalog depth:** their total Oceanus Folk catalog size.
+    - **Recency of OF output:** how recently they last released Oceanus Folk material.
+
+    Each signal is min-max normalized to a 0-100 range before scoring. The weights are estimated with the **CRITIC** method, which increases the weight of signals that show more variation across artists and less redundancy with the other signals (Diakoulaki, Mavrotas, and Papayannakis, 1995).
     """)
     return
 
@@ -1507,16 +1455,9 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    The score is based on six signals from the dataset:
+    **Interpretation**
 
-    - **Recent OF output:** how many Oceanus Folk songs the artist released in the recent window.
-    - **Growth vs prior window:** whether their Oceanus Folk output increased compared with the previous same-length window.
-    - **Recent collaborator breadth:** how many distinct collaborators they had recently.
-    - **Recent genre reach:** how many genres they touched recently.
-    - **Oceanus Folk catalog depth:** their total Oceanus Folk catalog size.
-    - **Recency of OF output:** how recently they last released Oceanus Folk material.
-
-    The final score is a weighted combination of those signals. The exact weights depend on the selected Prediction profile.
+    This study used an objective multi-criteria ranking method to identify likely future breakout artists in Oceanus Folk. Five artist-level signals were derived from the graph dataset: recent Oceanus Folk output, growth relative to the prior window, recent genre reach, total Oceanus Folk catalog depth, and recency of Oceanus Folk output. After min-max normalization, criterion weights were estimated using the CRITIC method, which assigns greater importance to criteria with stronger variation and lower redundancy relative to other criteria. The final breakout score was computed as a weighted sum of the normalized criteria. Using a five-year recent window (2036-2040) and a prediction horizon of 2041-2045, the model ranked Selkie’s Hollow first (72.3), The Brine Choir second (61.6), and Ivy Echos third (49.8). The weight structure indicated that catalog depth and recency contributed most strongly to the final ranking, suggesting that established Oceanus Folk presence combined with recent activity was more influential than short-term momentum alone. Because the dataset does not contain labeled future breakout outcomes, the results should be interpreted as an interpretable, data-driven ranking rather than a fully validated predictive model.
     """)
     return
 
