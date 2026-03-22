@@ -145,7 +145,7 @@ def _(EDGES, G, oceanusfolk_node_ids, pd):
         })
     q3_df = pd.DataFrame(_out_rows).dropna(subset=["year"])
     q3_df["year"] = q3_df["year"].astype(int)
-    return
+    return (q3_df,)
 
 
 @app.cell(hide_code=True)
@@ -1141,7 +1141,7 @@ def _(
 ):
     role_color_scale_task1bc = alt.Scale(
         domain=["Sailor Shift", "Direct collaborator", "Indirect collaborator"],
-        range=["#e11d48", "#3b82f6", "#f59e0b"],
+        range=["#e11d48", "#3b82f6", "#f97316"],
     )
 
     collaborator_select_task1bc = alt.selection_point(
@@ -1211,7 +1211,7 @@ def _(
         dx=8,
         dy=-8,
         fontSize=10,
-        color="black"
+        color="white"
     ).encode(
         x="x_task1bc:Q",
         y="y_task1bc:Q",
@@ -1692,9 +1692,197 @@ def _(artist_df, influence_df, q2_top_n, q2_year):
 
 @app.cell
 def _(mo):
+    era_cutoff = mo.ui.slider(
+        start=2020, stop=2035, step=1, value=2028,
+        label="Era cutoff year",
+    )
+    q3_edge_dd = mo.ui.dropdown(
+        options=["All", "InStyleOf", "InterpolatesFrom", "CoverOf",
+                 "DirectlySamples", "LyricalReferenceTo"],
+        value="All",
+        label="Edge type",
+    )
+    return era_cutoff, q3_edge_dd
+
+
+@app.cell
+def _(era_cutoff, pd, q3_df, q3_edge_dd):
+    _c    = era_cutoff.value
+    _base = q3_df if q3_edge_dd.value == "All" else q3_df[q3_df["edge_type"] == q3_edge_dd.value]
+
+    _top12 = _base["target_genre"].value_counts().head(12).index.tolist()
+    _b     = _base[_base["target_genre"].isin(_top12)].copy()
+    _b["era"] = _b["year"].apply(lambda _y: f"Post-{_c}" if _y >= _c else f"Pre-{_c}")
+
+    _pre  = _b[_b["era"] == f"Pre-{_c}"].groupby("target_genre").size().rename("pre")
+    _post = _b[_b["era"] == f"Post-{_c}"].groupby("target_genre").size().rename("post")
+
+    q3_compare = (
+        pd.concat([_pre, _post], axis=1)
+        .reindex(_top12).fillna(0).astype(int).reset_index()
+    )
+    q3_compare.columns = ["target_genre", "pre_count", "post_count"]
+    q3_compare["pct_change"] = (
+        (q3_compare["post_count"] - q3_compare["pre_count"])
+        / (q3_compare["pre_count"] + 1) * 100
+    ).round(1)
+
+    _xmax = int(max(q3_compare["pre_count"].max(), q3_compare["post_count"].max()) * 1.1) + 1
+    _genre_order = q3_compare.sort_values("post_count", ascending=False)["target_genre"].tolist()
+
+    q3c_time       = _b.groupby(["year", "target_genre"]).size().reset_index(name="count")
+    q3c_top12      = _top12
+    q3c_xmax       = _xmax
+    q3c_genre_order = _genre_order
+    return q3_compare, q3c_genre_order, q3c_time, q3c_top12, q3c_xmax
+
+
+@app.cell
+def _(alt, era_cutoff, pd, q3_compare, q3c_genre_order, q3c_xmax):
+    _c = era_cutoff.value
+
+    _pre_bar = (
+        alt.Chart(q3_compare)
+        .mark_bar(color="#388bfd", opacity=0.88, height=17, cornerRadiusEnd=4)
+        .encode(
+            x=alt.X("pre_count:Q",
+                    scale=alt.Scale(domain=[0, q3c_xmax]),
+                    axis=alt.Axis(title=f"Songs (Pre-{_c})", titleColor="#388bfd")),
+            y=alt.Y("target_genre:N", sort=q3c_genre_order, axis=alt.Axis(title=None)),
+            tooltip=["target_genre:N", alt.Tooltip("pre_count:Q", title=f"Pre-{_c}")],
+        )
+        .properties(
+            width=320, height=alt.Step(24),
+            title=alt.TitleParams(f"Pre-{_c}", fontSize=15, color="#388bfd"),
+        )
+    )
+
+    _post_bar = (
+        alt.Chart(q3_compare)
+        .mark_bar(color="#ff7b72", opacity=0.88, height=17, cornerRadiusEnd=4)
+        .encode(
+            x=alt.X("post_count:Q",
+                    scale=alt.Scale(domain=[0, q3c_xmax]),
+                    axis=alt.Axis(title=f"Songs (Post-{_c})", titleColor="#ff7b72")),
+            y=alt.Y("target_genre:N", sort=q3c_genre_order,
+                    axis=alt.Axis(title=None, labels=False, ticks=False)),
+            tooltip=["target_genre:N", alt.Tooltip("post_count:Q", title=f"Post-{_c}")],
+        )
+        .properties(
+            width=320, height=alt.Step(24),
+            title=alt.TitleParams(f"Post-{_c}", fontSize=15, color="#ff7b72"),
+        )
+    )
+
+    _pct = (
+        alt.Chart(q3_compare)
+        .mark_bar(height=17, cornerRadiusEnd=4)
+        .encode(
+            x=alt.X("pct_change:Q", axis=alt.Axis(title="% Change", format=".0f")),
+            y=alt.Y("target_genre:N", sort=q3c_genre_order,
+                    axis=alt.Axis(title=None, labels=False, ticks=False)),
+            color=alt.condition(
+                alt.datum.pct_change >= 0,
+                alt.value("#3fb950"),
+                alt.value("#da3633"),
+            ),
+            tooltip=[
+                "target_genre:N",
+                alt.Tooltip("pre_count:Q",  title=f"Pre-{_c}"),
+                alt.Tooltip("post_count:Q", title=f"Post-{_c}"),
+                alt.Tooltip("pct_change:Q", title="% Change", format=".1f"),
+            ],
+        )
+        .properties(
+            width=240, height=alt.Step(24),
+            title=alt.TitleParams("% Change", fontSize=15),
+        )
+    )
+    _zero = (
+        alt.Chart(pd.DataFrame({"x": [0]}))
+        .mark_rule(color="#30363d", strokeWidth=1.5)
+        .encode(x="x:Q")
+    )
+
+    chart_q2c = dark_theme(
+        alt.hconcat(_pre_bar, _post_bar, alt.layer(_pct, _zero), spacing=24)
+        .resolve_scale(y="shared")
+        .properties(
+            title=alt.TitleParams(
+                f"What Genres Inspire Oceanus Folk? — Pre vs Post {_c}",
+                subtitle="Green % = genre grew in OF's palette · "
+                         "Red % = genre shrank · Shared y-axis for direct comparison",
+                fontSize=17, subtitleFontSize=12,
+            )
+        )
+    )
+    return (chart_q2c,)
+
+
+@app.cell
+def _(mo, pd, q3c_time, q3c_top12):
+    import plotly.express as _px
+
+    _px_df = q3c_time[q3c_time["target_genre"].isin(q3c_top12)].copy()
+
+    _all_years = _px_df["year"].unique()
+    _full_idx = pd.MultiIndex.from_product([_all_years, q3c_top12], names=["year", "target_genre"])
+    _px_df = (
+        _px_df.set_index(["year", "target_genre"])["count"]
+        .reindex(_full_idx, fill_value=0)
+        .reset_index()
+    )
+    _px_df["share"] = _px_df.groupby("year")["count"].transform(
+        lambda _x: (_x / _x.sum() * 100).round(1) if _x.sum() > 0 else 0.0
+    )
+    _px_df = _px_df.sort_values(["year", "share"], ascending=[True, True])
+
+    _fig = _px.bar(
+        _px_df,
+        x="share",
+        y="target_genre",
+        color="target_genre",
+        animation_frame="year",
+        orientation="h",
+        range_x=[0, 100],
+        color_discrete_sequence=_px.colors.qualitative.Plotly,
+        labels={"share": "% of inspiration", "target_genre": ""},
+        title="Oceanus Folk's Inspiration Mix Over Time",
+    )
+    _fig.update_layout(
+        paper_bgcolor="#0d1117",
+        plot_bgcolor="#161b22",
+        font=dict(color="#c9d1d9", family="Courier New, monospace"),
+        title=dict(font=dict(size=17, color="#f0f6fc")),
+        showlegend=False,
+        height=500,
+        margin=dict(l=10, r=20, t=50, b=40),
+        xaxis=dict(gridcolor="#21262d"),
+        yaxis=dict(gridcolor="#21262d"),
+        updatemenus=[dict(
+            type="buttons",
+            buttons=[
+                dict(label="▶ Play",  method="animate",
+                     args=[None, {"frame": {"duration": 800, "redraw": True},
+                                  "transition": {"duration": 400},
+                                  "fromcurrent": True}]),
+                dict(label="⏸ Pause", method="animate",
+                     args=[[None], {"frame": {"duration": 0},
+                                    "transition": {"duration": 0},
+                                    "mode": "immediate"}]),
+            ]
+        )]
+    )
+
+    chart_q2c_animated = mo.ui.plotly(_fig)
+    return (chart_q2c_animated,)
+
+
+@app.cell
+def _(mo):
     mo.md("""
     ---
-    # Oceanus Folk: Visual Analytics Dashboard
+    # Mini-challenge 1: The Rise of Oceanus Folk
     """)
     return
 
@@ -2847,6 +3035,8 @@ def _(
     chart_q1bc_dashboard,
     chart_q2a,
     chart_q2b,
+    chart_q2c,
+    chart_q2c_animated,
     chart_q3a_career,
     chart_q3a_milestones,
     chart_q3a_networks,
@@ -2857,9 +3047,11 @@ def _(
     global_year_filter_task1,
     influence_type_filter_task1a,
     mo,
+    era_cutoff,
     q1_edge_filter,
     q2_top_n,
     q2_year,
+    q3_edge_dd,
     q3a_window_slider,
     q3b_panel,
     work_type_filter_task1a,
@@ -2867,100 +3059,235 @@ def _(
     dashboard = mo.tabs({
         "Q1 — Sailor Shift Career": mo.vstack([
             mo.md("""
-            # 🎤 Sailor Shift Career Analysis
+            # 🎤 Sailor Shift — Career Analysis
 
-            Track the influences that shaped Sailor Shift's sound, her collaborators, and her impact on the Oceanus Folk community.
+            Sailor Shift is the breakout artist at the centre of this investigation. Born out of the Oceanus Folk scene,
+            her viral moment in **2028** fundamentally changed the trajectory of the genre — pulling in listeners, collaborators,
+            and imitators from across the musical spectrum. This tab traces the story of her career: who inspired her,
+            what she created, and how her influence rippled outward.
+
+            > Use the **year range filter** below to zoom into specific periods of her career. All three charts in the
+            > *Influences & Work Timeline* section respond to this filter simultaneously.
             """),
-            mo.md("**Year Range Filter**"),
+            mo.md("**🗓 Year Range Filter** — drag the handles to focus on a specific period"),
             mo.vstack([
                 global_year_filter_task1,
             ], gap="1rem"),
-            mo.md("---"),
             mo.md("""
-            ## Influences & Work Timeline
-            Explore who influenced Sailor Shift's work and when these influences occurred.
+            ## 📊 Influences & Work Timeline
+
+            Three complementary views of how Sailor Shift's sound was shaped:
+
+            - **Influence by Year** — when did she absorb ideas from other artists? Look for clusters that precede her own creative peaks.
+            - **Work Timeline** — a chronological map of her output, coloured by work type (original, cover, collaboration, etc.).
+            - **Top Influencers** — ranked list of the artists who left the deepest mark on her catalogue.
+
+            > **Tip:** Use the *Influence Type* and *Work Type* dropdowns to isolate specific relationships.
+            > For example, filtering to `DirectlySamples` shows which tracks she explicitly built on.
             """),
-            mo.md("**Relationship Filters**"),
+            mo.md("**🔗 Relationship Filters**"),
             mo.hstack([influence_type_filter_task1a, work_type_filter_task1a], gap="2rem"),
             mo.vstack([
                 chart_q1a_influence_by_year,
                 chart_q1a_work_timeline,
                 chart_q1a_top_influencers,
             ], gap="2rem"),
-            mo.md("---"),
             mo.md("""
-            ## Collaborations & Community Impact
-            How did collaborations spread Oceanus Folk, and who was most influenced by Sailor Shift?
+            ## 🤝 Collaborations & Community Impact
+
+            Sailor Shift did not rise in isolation — her collaborations were a key vector for spreading Oceanus Folk
+            into new communities. This section maps the **collaboration network** around her: who she worked with,
+            how central those artists were to the broader scene, and which collaborators went on to carry OF influence
+            into other genres.
+
+            Look for **bridge nodes** — artists who sit between Sailor Shift's immediate circle and more distant genre
+            communities. These are the individuals who acted as cultural translators, bringing OF aesthetics into
+            Desert Rock, Indie Pop, and beyond.
             """),
             chart_q1bc_dashboard,
         ], gap="1.5rem"),
+
         "Q2 — OF Spread": mo.vstack([
             mo.md("""
             # 📈 Oceanus Folk Diffusion
 
-            Understand how Oceanus Folk spread across genres and artists, tracking adoption patterns over time.
+            Oceanus Folk began as a niche coastal genre, but by the late 2020s it had touched nearly every corner of
+            the music world. This tab answers three questions: **When** did the spread happen? **Who** was most
+            influenced? And **how** did OF itself evolve in response to those it inspired?
+
+            The story unfolds in three acts — scroll down to follow the full arc.
             """),
-            mo.md("---"),
             mo.md("""
-            ## Timeline of Influence Adoption
-            When did external artists start referencing Oceanus Folk? Was it sudden or gradual?
+            ## 🕐 Act I — Timeline of Influence Adoption
+
+            The top chart shows how many songs from outside the OF genre referenced OF each year (bars),
+            alongside how many distinct genres those songs came from (red line). Together they reveal whether
+            the spread was **broad** (many genres at once) or **deep** (concentrated in a few).
+
+            **Key things to look for:**
+            - The sharp spike around **2027–2028** marks Sailor Shift's viral moment — a single event that collapsed years of slow growth into months.
+            - The red *Genres Reached* line peaks slightly after the bar peak, suggesting new communities kept arriving even as the initial frenzy cooled.
+            - Post-2028 the drop-off is steep — viral influence events are intense but not always sustained.
+
+            > **How to interact:** Click and drag on the timeline to **brush a year range** — the *Genre Totals* chart
+            > below will update instantly to show which genres were most active in that window.
+            > Use the edge-type dropdown to isolate a specific influence relationship (e.g. `CoverOf` vs `InStyleOf`).
             """),
-            mo.md("**Filter by Relationship Type**"),
+            mo.md("**🔍 Filter by Relationship Type**"),
             mo.vstack([q1_edge_filter], gap="1rem"),
             chart_q2a,
-            mo.md("---"),
             mo.md("""
-            ## Most Influenced Genres & Artists
-            Which genres and artists adopted Oceanus Folk most? Who were the key trend-setters?
+            ## 🎸 Act II — Most Influenced Genres & Artists
+
+            Now that we know *when* the spread happened, we look at *who* was drawn in.
+            The left chart ranks genres by total songs referencing OF; the right chart shows the top individual artists.
+            Below, the heatmap reveals **when** each artist was most active — showing whether their engagement was
+            a brief spike or a sustained creative relationship with OF.
+
+            **Key things to look for:**
+            - Genres that appear early in the heatmap were early adopters; those appearing only post-2028 were riding the viral wave.
+            - Artists with wide horizontal bands in the heatmap had a long-running dialogue with OF, not just a one-off reference.
+            - Bright isolated cells suggest a single prolific year — perhaps an album heavily inspired by OF.
+
+            > **How to interact:** **Click a genre** in the left chart to filter both the artist chart and the heatmap
+            > to that genre's community. Click an empty area to reset.
+            > Use the sliders to narrow the year window and adjust how many artists appear.
             """),
-            mo.md("**Customize View**"),
+            mo.md("**⚙️ Customize View**"),
             mo.hstack([q2_top_n, q2_year], gap="2rem"),
             chart_q2b,
+            mo.md("""
+            ## 🔄 Act III — How Has Oceanus Folk Itself Changed?
+
+            Influence is never one-directional. As OF spread outward, external genres began flowing *back into* OF —
+            reshaping its sound in the process. This section looks at OF as a **target** of influence rather than a source,
+            asking: which genres began inspiring OF songs after Sailor's breakthrough, and how does that compare to before?
+
+            The **Pre vs Post** chart splits the data at a cutoff year you control. Green bars in the % Change column
+            mean a genre grew in OF's inspiration palette; red bars mean it shrank. The **animated chart** lets you
+            watch this evolution play out year by year.
+
+            **Key things to look for:**
+            - Genres that surge post-2028 were likely drawn into dialogue with OF *because* of Sailor's success — new communities engaging back.
+            - Genres that shrink may represent OF's original roots being diluted as the sound became more eclectic.
+            - In the animation, watch for genres that appear suddenly in a single year — these often correspond to a specific collaboration or sampling event.
+
+            > **How to interact:** Drag the **Era cutoff** slider to move the Pre/Post boundary.
+            > Use the **Edge type** dropdown to focus on a specific type of inspiration (e.g. `InterpolatesFrom`).
+            > In the animated chart, press **▶ Play** to watch the genre mix shift across the years.
+            """),
+            mo.md("**🎛️ Filter**"),
+            mo.hstack([era_cutoff, q3_edge_dd], gap="3rem"),
+            chart_q2c,
+            chart_q2c_animated,
         ], gap="1.5rem"),
+
         "Q3 — Rising Stars": mo.vstack([
             mo.md("""
-            # ⭐ Rising Stars & Predictions
+            # ⭐ Rising Stars & Breakout Predictions
 
-            Profile emerging artists with breakout potential and discover who might be next.
+            Who comes after Sailor Shift? This tab profiles the next generation of Oceanus Folk artists —
+            those who are building serious catalogues, forging wide collaboration networks, and whose influence
+            is quietly spreading into new genres. It also presents a **data-driven prediction model** that scores
+            every active artist on their breakout potential.
             """),
-            mo.md("---"),
             mo.md("""
-            ## Career Trajectories
-            Three established rising stars: their career paths, milestones, and collaboration networks.
+            ## 🎵 Career Trajectories of Established Rising Stars
+
+            Three artists have been selected as exemplars of the emerging OF generation. For each, we show:
+
+            - **Career Output & Genre Exploration** — bars show songs released per year; the white line tracks cumulative genre diversity unlocked.
+              A steeply rising line means the artist is actively exploring new sonic territory, not just repeating a formula.
+            - **Career Milestones Timeline** — key events plotted on a shared timeline. Dot size encodes total song output.
+              Look for inflection points where output surges — these often follow a successful collaboration or festival appearance.
+            - **Collaboration Networks** — the top 15 collaborators for each artist, with edge weight proportional to collaboration frequency.
+              Densely connected artists are well-embedded in the OF community; thin, far-reaching edges suggest cross-genre bridge-building.
+
+            > Scroll through all three panels to compare how differently each artist has built their network and catalogue.
             """),
             mo.vstack([
                 chart_q3a_career,
                 chart_q3a_milestones,
                 chart_q3a_networks,
             ], gap="2rem"),
-            mo.md("---"),
             mo.md("""
-            ## ML-Based Breakout Predictions
-            Using CRITIC multi-criteria scoring, identify the next likely stars to emerge.
+            ## 🤖 Artist Breakout Predictions
+
+            Using the **CRITIC** method (CRiteria Importance Through Intercriteria Correlation), five objective signals
+            are combined into a single breakout score for every active artist in the dataset:
+
+            | Signal | What it measures |
+            |---|---|
+            | **Recent OF output** | How many Oceanus Folk songs did the artist release in the recent window? |
+            | **Growth vs prior window** | How much did their OF output increase compared to the previous period? |
+            | **Recent genre reach** | How many distinct genres did the artist touch recently? |
+            | **OF catalog depth** | How large is the artist's total Oceanus Folk catalogue? |
+            | **Recency of OF output** | How recently did the artist last release an OF song? |
+
+            CRITIC weights each signal by how much unique information it contributes — signals that are highly
+            correlated with each other get downweighted, while signals that capture something the others miss
+            get upweighted. The result is a more balanced score than a simple average.
+
+            > **How to interact:** Use the **Prediction Window** slider to define how far ahead you are predicting.
+            > A shorter window favours artists who are *already* gaining momentum; a longer window favours those
+            > with strong fundamentals but slower trajectories.
             """),
-            mo.md("**Prediction Window (years ahead)**"),
+            mo.md("**📅 Prediction Window (years ahead)**"),
             mo.vstack([q3a_window_slider], gap="1rem"),
             q3b_panel,
         ], gap="1.5rem"),
+
         "Network Analysis": mo.vstack([
             mo.md("""
-            # 🔗 Collaboration Network Metrics
+            # 🔗 Collaboration Network — Graph Metrics
 
-            Analyze the collaboration graph through centrality measures and temporal trends.
+            The full Oceanus Folk knowledge graph contains thousands of artists connected by collaboration,
+            influence, and sampling relationships. This tab analyses the **structural properties** of that graph
+            to identify who the most important nodes are — not just by popularity, but by their role in holding
+            the network together.
+
+            Three centrality measures are used, each capturing a different dimension of importance:
+
+            | Measure | What it captures |
+            |---|---|
+            | **Degree centrality** | Raw connectivity — how many direct collaborators does the artist have? |
+            | **Betweenness centrality** | Brokerage — how often does the artist appear on the shortest path between two other artists? High betweenness = cultural bridge. |
+            | **Eigenvector centrality** | Prestige — is the artist connected to other well-connected artists? Similar to PageRank. |
             """),
-            mo.md("---"),
             mo.md("""
-            ## Artist Centrality Over Time
-            Degree, betweenness, and eigenvector centrality show which artists bridge communities.
+            ## 📉 Artist Centrality Over Time
+
+            The top chart ranks artists by each centrality measure so you can see who dominates each dimension.
+            An artist who scores highly on **betweenness but not degree** is a quiet broker — fewer collaborators,
+            but positioned at critical junctions in the network. An artist high on **eigenvector but not betweenness**
+            is well-connected within a tight cluster but doesn't bridge out.
+
+            The temporal chart below shows how centrality scores have evolved year by year, revealing whether
+            an artist's network position is growing, stable, or declining.
+
+            > **Look for artists whose betweenness surges in a specific year** — this often corresponds to a
+            > cross-genre collaboration that opened a new bridge between previously disconnected communities.
             """),
             mo.vstack([
                 chart_q4_top_centrality,
                 chart_q4_temporal,
             ], gap="2rem"),
-            mo.md("---"),
             mo.md("""
-            ## Breakout Candidate Analysis
-            Which artists show rapid growth? What attributes predict a breakout?
+            ## 🚀 Breakout Candidate Analysis
+
+            This scatter plot maps every candidate artist on two axes simultaneously — **growth in degree centrality**
+            (x-axis) and **eigenvector centrality** (y-axis) — while encoding **betweenness centrality** as colour
+            and **current network size** as dot size.
+
+            The ideal breakout candidate lives in the **top-right** of this plot: growing fast, already connected to
+            prestigious nodes, and sized large enough to show they have meaningful reach. Artists in the top-left
+            have prestige but slow growth; artists in the bottom-right are growing fast but haven't yet broken into
+            the high-value part of the network.
+
+            The bar chart below breaks each artist's total breakout score into its component contributions,
+            letting you see *which signals* are driving each prediction.
+
+            > **Hover over any dot** to see the artist's name, scores, and type (active artist vs watchlist candidate).
             """),
             mo.vstack([
                 chart_q4_breakout_scatter,
