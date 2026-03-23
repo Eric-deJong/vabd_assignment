@@ -688,9 +688,7 @@ def _(edges_df, nodes_df, nx, pd):
                     return int(date_value_task1bc[:4])
         return pd.NA
 
-    # -------------------------------------------------
     # 1. Sailor's own works / groups
-    # -------------------------------------------------
     sailor_edges_task1bc = edges_df[
         (
             ((edges_df[source_col_task1bc] == sailor_id_task1bc) | (edges_df[target_col_task1bc] == sailor_id_task1bc))
@@ -720,9 +718,7 @@ def _(edges_df, nodes_df, nx, pd):
 
     sailor_shared_ids_task1bc = set(sailor_shared_nodes_task1bc["shared_node_id_task1bc"].tolist())
 
-    # -------------------------------------------------
     # 2. Direct collaborators
-    # -------------------------------------------------
     direct_edges_task1bc = edges_df[
         (
             (edges_df[source_col_task1bc].isin(sailor_shared_ids_task1bc) | edges_df[target_col_task1bc].isin(sailor_shared_ids_task1bc))
@@ -783,9 +779,7 @@ def _(edges_df, nodes_df, nx, pd):
 
     direct_ids_task1bc = set(direct_summary_task1bc["collaborator_id_task1bc"].tolist())
 
-    # -------------------------------------------------
     # 3. Indirect collaborators
-    # -------------------------------------------------
     anchor_edges_task1bc = edges_df[
         (
             ((edges_df[source_col_task1bc].isin(direct_ids_task1bc)) | (edges_df[target_col_task1bc].isin(direct_ids_task1bc)))
@@ -867,9 +861,7 @@ def _(edges_df, nodes_df, nx, pd):
         .reset_index()
     )
 
-    # -------------------------------------------------
     # 4. First collaboration year with Sailor
-    # -------------------------------------------------
     shared_node_dates_task1bc = nodes_df[["id", "release_date", "written_date", "notoriety_date"]].copy()
 
     direct_collab_dates_task1bc = direct_named_task1bc.merge(
@@ -891,9 +883,7 @@ def _(edges_df, nodes_df, nx, pd):
         .reset_index()
     )
 
-    # -------------------------------------------------
     # 5. Oceanus Folk works/releases after first collaboration
-    # -------------------------------------------------
     oceanus_work_nodes_task1bc = nodes_df[
         nodes_df["Node Type"].isin(["Song", "Album"])
         & nodes_df["genre"].astype(str).str.contains("Oceanus Folk", case=False, na=False)
@@ -986,9 +976,7 @@ def _(edges_df, nodes_df, nx, pd):
         - oceanus_before_after_summary_task1bc["oceanus_works_before_collab_task1bc"]
     )
 
-    # -------------------------------------------------
     # 6. Combined metrics
-    # -------------------------------------------------
     collaborator_metrics_task1bc = pd.concat(
         [
             direct_summary_task1bc.assign(role_task1bc="Direct collaborator"),
@@ -1038,9 +1026,7 @@ def _(edges_df, nodes_df, nx, pd):
         ascending=[False, False],
     ).head(20)
 
-    # -------------------------------------------------
     # 7. Ego network
-    # -------------------------------------------------
     ego_graph_task1bc = nx.Graph()
     ego_graph_task1bc.add_node(
         sailor_id_task1bc,
@@ -1381,7 +1367,7 @@ def _():
 
 @app.cell
 def _(influence_df, mo):
-    # Just adding a dropdown menu for edge types, sorted, unique.
+    #  a dropdown menu for edge types, sorted, unique.
     q1_edge_filter = mo.ui.dropdown(
         options=["All"] + sorted(influence_df["edge_type"].dropna().unique().tolist()),
         value="All",
@@ -1392,21 +1378,21 @@ def _(influence_df, mo):
 
 @app.cell
 def _(influence_df, pd, q1_edge_filter):
-    # Choose what to use as filter for edge type. 
+    #  filter for edge type. 
     _base = (
         influence_df if q1_edge_filter.value == "All"
         else influence_df[influence_df["edge_type"] == q1_edge_filter.value]
     )
-    # Here we group by year and compute 2 things. 1. How many songs referenced OF each year? 2. How many distinct genres those songs came from.
+    # Here we group by year and find out 2 things. 1. How many songs referenced OF each year? 2. How many distinct genres those songs came from.
     _agg = (
         _base.groupby("year")
         .agg(total=("source_id", "count"), unique_genres=("source_genre", "nunique"))
         .reset_index()
     )
-    _fill = pd.DataFrame({"year": range(int(_base["year"].min()), int(_base["year"].max()) + 1)}) # Create a range of years for the songs.
+    _fill = pd.DataFrame({"year": range(int(_base["year"].min()), int(_base["year"].max()) + 1)}) # range of years for the songs.
     q1_by_year = _fill.merge(_agg, on="year", how="left").fillna(0) # We leftjoin on year so the years where no song appears is NaN and gets filled with 0.
 
-    # Just change the types of the columns
+    # Just change the types of the columns for correct
     q1_by_year["total"]         = q1_by_year["total"].astype(int)
     q1_by_year["unique_genres"] = q1_by_year["unique_genres"].astype(int)
     q1_by_year["cumulative"]    = q1_by_year["total"].cumsum()
@@ -1423,7 +1409,7 @@ def _(influence_df, pd, q1_edge_filter):
 def _(alt, pd, q1_by_year, q1_genre_year):
     _XDOM  = [2000, 2041]
 
-    # This creates selection interval. Whatever you select in the top chart, the bottom one shows.
+    # selection interval. Whatever you select in the top chart, the bottom one shows.
     _brush = alt.selection_interval(encodings=["x"], name="q1_brush") 
 
 
@@ -1443,7 +1429,7 @@ def _(alt, pd, q1_by_year, q1_genre_year):
     )
 
 
-    # This is the main bar chart. Each bar is a year and height of the bar = total influence events.
+    # This is main bar chart. Each bar is a year and height of the bar = total influence events.
     _bars = (
         alt.Chart(q1_by_year)
         .mark_bar(opacity=0.9, binSpacing=1)
@@ -1468,13 +1454,13 @@ def _(alt, pd, q1_by_year, q1_genre_year):
                 alt.Tooltip("cumulative:Q", title="Cumulative"),
             ],
         )
-        .add_params(_brush) # This adds the selection intervall above.
+        .add_params(_brush) # the selection intervall above.
         .properties(width=820, height=240)
     )
 
 
 
-    # a red line overlaid on the bars showing unique genres reached per year.
+    # a red line on the bars showing unique genres reached per year.
     _gl = (
         alt.Chart(q1_by_year)
         .mark_line(color="#ff7b72", strokeWidth=2.5,
@@ -1533,7 +1519,7 @@ def _(alt, pd, q1_by_year, q1_genre_year):
         )
     )
 
-    # this stacks the chart together with spacing 6 and applies the dark theme.
+    # this stacks the chart together with spacing 6 and applies dark theme.
     chart_q2a = dark_theme(alt.vconcat(_timeline, _breakdown, spacing=6))
     return (chart_q2a,)
 
@@ -1678,8 +1664,6 @@ def _(artist_df, influence_df, q2_top_n, q2_year):
         .sort_values("count", ascending=False)
     )
 
-    # was: groups by genre too, causing undercounting when filtered
-    # fix: total per artist per year, dominant genre only for filter
     _at_year = (
         _at.groupby(["artist", "year"])
         .agg(count=("song_id", "count"))
