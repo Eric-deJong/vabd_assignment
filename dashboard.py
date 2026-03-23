@@ -1392,7 +1392,6 @@ def _(influence_df, pd, q1_edge_filter):
     _fill = pd.DataFrame({"year": range(int(_base["year"].min()), int(_base["year"].max()) + 1)}) # range of years for the songs.
     q1_by_year = _fill.merge(_agg, on="year", how="left").fillna(0) # We leftjoin on year so the years where no song appears is NaN and gets filled with 0.
 
-    # Just change the types of the columns for correct
     q1_by_year["total"]         = q1_by_year["total"].astype(int)
     q1_by_year["unique_genres"] = q1_by_year["unique_genres"].astype(int)
     q1_by_year["cumulative"]    = q1_by_year["total"].cumsum()
@@ -1413,7 +1412,6 @@ def _(alt, pd, q1_by_year, q1_genre_year):
     _brush = alt.selection_interval(encodings=["x"], name="q1_brush") 
 
 
-    # Just shows the year Sailor went viral.
     _ref = pd.DataFrame({"year": [2028], "label": ["◀  Sailor viral, 2028"]})
     _rule = (
         alt.Chart(_ref)
