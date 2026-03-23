@@ -3022,10 +3022,6 @@ def _(
     chart_q3a_career,
     chart_q3a_milestones,
     chart_q3a_networks,
-    chart_q4_breakout_components,
-    chart_q4_breakout_scatter,
-    chart_q4_temporal,
-    chart_q4_top_centrality,
     global_year_filter_task1,
     influence_type_filter_task1a,
     mo,
@@ -3219,63 +3215,6 @@ def _(
             q3b_panel,
         ], gap="1.5rem"),
 
-        "Network Analysis": mo.vstack([
-            mo.md("""
-            # 🔗 Collaboration Network — Graph Metrics
-
-            The full Oceanus Folk knowledge graph contains thousands of artists connected by collaboration,
-            influence, and sampling relationships. This tab analyses the **structural properties** of that graph
-            to identify who the most important nodes are — not just by popularity, but by their role in holding
-            the network together.
-
-            Three centrality measures are used, each capturing a different dimension of importance:
-
-            | Measure | What it captures |
-            |---|---|
-            | **Degree centrality** | Raw connectivity — how many direct collaborators does the artist have? |
-            | **Betweenness centrality** | Brokerage — how often does the artist appear on the shortest path between two other artists? High betweenness = cultural bridge. |
-            | **Eigenvector centrality** | Prestige — is the artist connected to other well-connected artists? Similar to PageRank. |
-            """),
-            mo.md("""
-            ## 📉 Artist Centrality Over Time
-
-            The top chart ranks artists by each centrality measure so you can see who dominates each dimension.
-            An artist who scores highly on **betweenness but not degree** is a quiet broker — fewer collaborators,
-            but positioned at critical junctions in the network. An artist high on **eigenvector but not betweenness**
-            is well-connected within a tight cluster but doesn't bridge out.
-
-            The temporal chart below shows how centrality scores have evolved year by year, revealing whether
-            an artist's network position is growing, stable, or declining.
-
-            > **Look for artists whose betweenness surges in a specific year** — this often corresponds to a
-            > cross-genre collaboration that opened a new bridge between previously disconnected communities.
-            """),
-            mo.vstack([
-                chart_q4_top_centrality,
-                chart_q4_temporal,
-            ], gap="2rem"),
-            mo.md("""
-            ## 🚀 Breakout Candidate Analysis
-
-            This scatter plot maps every candidate artist on two axes simultaneously — **growth in degree centrality**
-            (x-axis) and **eigenvector centrality** (y-axis) — while encoding **betweenness centrality** as colour
-            and **current network size** as dot size.
-
-            The ideal breakout candidate lives in the **top-right** of this plot: growing fast, already connected to
-            prestigious nodes, and sized large enough to show they have meaningful reach. Artists in the top-left
-            have prestige but slow growth; artists in the bottom-right are growing fast but haven't yet broken into
-            the high-value part of the network.
-
-            The bar chart below breaks each artist's total breakout score into its component contributions,
-            letting you see *which signals* are driving each prediction.
-
-            > **Hover over any dot** to see the artist's name, scores, and type (active artist vs watchlist candidate).
-            """),
-            mo.vstack([
-                chart_q4_breakout_scatter,
-                chart_q4_breakout_components,
-            ], gap="2rem"),
-        ], gap="1.5rem"),
     })
     return (dashboard,)
 
