@@ -20,7 +20,7 @@ Opens at `http://localhost:2718`. First run takes 2–3 minutes while network me
 | **Q1 — Sailor Shift** | Her influences, collaborators, and impact on the Oceanus Folk community |
 | **Q2 — OF Spread** | How and when OF spread across genres and artists, and how OF itself evolved |
 | **Q3 — Rising Stars** | Career profiles of three established rising stars and ML-based breakout predictions |
-| **Network Analysis** | Centrality metrics and breakout candidate scoring across the collaboration graph |
+
 
 ## Data
 
